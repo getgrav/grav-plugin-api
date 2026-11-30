@@ -1,5 +1,5 @@
 # v1.1.29
-## 11/29/2026
+## 11/30/2026
 
 1. [](#bugfix)
     * Admin2's Plugins page, the updates check and the dashboard counts list every installed plugin again. Since 1.1.24 they could stop at the first plugin whose settings list page types (such as Comments Pro), so the rest showed as not installed and couldn't be updated [admin2#230](https://github.com/getgrav/grav-plugin-admin2/issues/230)
