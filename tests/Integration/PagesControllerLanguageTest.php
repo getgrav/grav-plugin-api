@@ -37,7 +37,9 @@ class PagesControllerLanguageTest extends \PHPUnit\Framework\TestCase
         $grav = Fixtures::get('grav');
         $this->grav = $grav();
 
-        $this->tempDir = sys_get_temp_dir() . '/grav_api_lang_test_' . uniqid();
+        // Under the Grav root, where Flex page storage looks for its folder
+        // (see useFlexPages()).
+        $this->tempDir = GRAV_ROOT . '/tmp/grav_api_lang_test_' . uniqid();
         @mkdir($this->tempDir . '/pages', 0775, true);
         @mkdir($this->tempDir . '/cache', 0775, true);
 
@@ -74,6 +76,7 @@ class PagesControllerLanguageTest extends \PHPUnit\Framework\TestCase
 
     protected function tearDown(): void
     {
+        unset($this->grav['flex_objects']);
         $this->rmrf($this->tempDir);
         parent::tearDown();
     }
@@ -254,9 +257,115 @@ class PagesControllerLanguageTest extends \PHPUnit\Framework\TestCase
         self::assertSame(['mission.fr.md'], array_values(array_diff(scandir($this->tempDir . '/pages/mission'), ['.', '..'])));
     }
 
+    /**
+     * GET /pages?lang=fr answered with every page in the default language on
+     * sites with Flex pages: the listing read the Flex index, which isn't
+     * translated, while GET /pages/{route}?lang=fr was right. A page with no
+     * French file stays in the listing, in its fallback language, so admin2
+     * can show it as untranslated.
+     *
+     * @dataProvider providerListings
+     */
+    public function testListingWithLangReturnsThatTranslation(bool $flex, array $query): void
+    {
+        $this->createMultilangPage('contact', [
+            'en' => "title: Contact\n",
+            'fr' => "title: Contactez\n",
+        ], []);
+        $this->createMultilangPage('about', ['en' => "title: About\n"], []);
+        if ($flex) {
+            $this->useFlexPages();
+        }
+
+        $controller = $this->createPagesController();
+        $request = $this->makeRequest('GET', '/api/v1/pages', [], [], $query + ['lang' => 'fr', 'translations' => 'true']);
+        $rows = array_column(json_decode((string) $controller->index($request)->getBody(), true)['data'], null, 'raw_route');
+
+        self::assertSame('Contactez', $rows['/contact']['title'] ?? null);
+        self::assertSame('fr', $rows['/contact']['language'] ?? null);
+        self::assertSame('About', $rows['/about']['title'] ?? null, 'A page with no French file is still listed');
+        self::assertContains('fr', $rows['/about']['untranslated_languages'] ?? []);
+    }
+
+    public static function providerListings(): array
+    {
+        return [
+            'flex, all pages' => [true, []],
+            'flex, folder in default order (tree)' => [true, ['children_of' => '/', 'sort' => 'default']],
+            'flex, folder by order (modules)' => [true, ['children_of' => '/', 'sort' => 'order']],
+            'pages, all pages' => [false, []],
+            'pages, folder in default order (tree)' => [false, ['children_of' => '/', 'sort' => 'default']],
+        ];
+    }
+
+    /** @dataProvider providerBackends */
+    public function testSearchWithLangMatchesTheTranslatedTitle(bool $flex): void
+    {
+        $this->createMultilangPage('contact', [
+            'en' => "title: Contact\n",
+            'fr' => "title: Contactez\n",
+        ], []);
+        if ($flex) {
+            $this->useFlexPages();
+        }
+
+        $controller = $this->createPagesController();
+        $rows = json_decode((string) $controller->index($this->makeRequest('GET', '/api/v1/pages', [], [], ['lang' => 'fr', 'search' => 'Contactez']))->getBody(), true)['data'];
+
+        self::assertSame(['Contactez'], array_column($rows, 'title'));
+    }
+
+    /**
+     * A translation with its own `slug:` is listed under the route it has in
+     * that language, the one GET /pages/{route}?lang=fr answers on.
+     *
+     * @dataProvider providerBackends
+     */
+    public function testListingWithLangUsesTheTranslatedSlug(bool $flex): void
+    {
+        $this->createMultilangPage('contact', [
+            'en' => "title: Contact\n",
+            'fr' => "title: Contactez\nslug: contactez\n",
+        ], []);
+        if ($flex) {
+            $this->useFlexPages();
+        }
+
+        $controller = $this->createPagesController();
+        $rows = json_decode((string) $controller->index($this->makeRequest('GET', '/api/v1/pages', [], [], ['lang' => 'fr']))->getBody(), true)['data'];
+        $show = json_decode((string) $controller->show($this->makeRequest('GET', '/api/v1/pages/contactez', [], ['route' => 'contactez'], ['lang' => 'fr']))->getBody(), true)['data'];
+
+        self::assertCount(1, $rows);
+        self::assertSame($show['route'], $rows[0]['route']);
+        self::assertSame('/contactez', $rows[0]['route']);
+    }
+
+    public static function providerBackends(): array
+    {
+        return ['flex' => [true], 'pages' => [false]];
+    }
+
     // =========================================================================
     // Helper methods
     // =========================================================================
+
+    /** Serve the test pages through Flex, as a site with flex-objects does. */
+    private function useFlexPages(): void
+    {
+        $directory = new \Grav\Framework\Flex\FlexDirectory('pages', 'blueprints://flex/pages.yaml', [
+            'enabled' => true,
+            'data' => ['storage' => ['options' => ['folder' => substr($this->tempDir, strlen(GRAV_ROOT) + 1) . '/pages', 'indexed' => false]]],
+            'object' => ['cache' => ['index' => ['enabled' => false], 'object' => ['enabled' => false], 'render' => ['enabled' => false]]],
+        ]);
+        unset($this->grav['flex_objects']);
+        $this->grav['flex_objects'] = new class ($directory) {
+            public function __construct(private readonly \Grav\Framework\Flex\FlexDirectory $directory) {}
+            public function getDirectory(string $type): ?\Grav\Framework\Flex\FlexDirectory
+            {
+                return $type === 'pages' ? $this->directory : null;
+            }
+        };
+    }
 
     private function createPagesController(): PagesController
     {

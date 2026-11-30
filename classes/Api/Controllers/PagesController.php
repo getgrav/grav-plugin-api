@@ -122,8 +122,8 @@ class PagesController extends AbstractApiController
             $sortOrder = 'asc';
         }
 
-        // Start with full collection
-        $collection = $directory->getCollection();
+        // Start with full collection, in the language the request asked for
+        $collection = $this->flexPages($directory, self::requestedLanguage($request));
 
         // Apply search
         if ($search !== null) {
@@ -408,7 +408,8 @@ class PagesController extends AbstractApiController
                 $parent = null;
             }
 
-            $siblings = $listed($this->defaultOrderedChildren(['children_of' => $parentRoute]));
+            $lang = self::requestedLanguage($request);
+            $siblings = $listed($this->defaultOrderedChildren(['children_of' => $parentRoute], null, $lang));
             $index = -1;
             foreach ($siblings as $position => $sibling) {
                 if ($sibling->path() === $page->path()) {
@@ -417,7 +418,7 @@ class PagesController extends AbstractApiController
                 }
             }
 
-            $children = $listed($this->defaultOrderedChildren(['children_of' => (string) $page->rawRoute()]));
+            $children = $listed($this->defaultOrderedChildren(['children_of' => (string) $page->rawRoute()], null, $lang));
 
             return ApiResponse::create([
                 'parent' => $this->summaryRow($request, $parent, $visibility, $parent !== null && !$visibility->matches($parent)),
@@ -3304,7 +3305,7 @@ class PagesController extends AbstractApiController
 
     private function indexViaDefaultSort(ServerRequestInterface $request, string $parentRoute, array $filters, array $pagination, ?string $search, PageListVisibility $visibility): ResponseInterface
     {
-        $items = $this->defaultOrderedChildren($filters, $search);
+        $items = $this->defaultOrderedChildren($filters, $search, self::requestedLanguage($request));
         [$items, $ancestorOnly] = $visibility->filterFolder($items);
 
         $total = count($items);
@@ -3329,10 +3330,11 @@ class PagesController extends AbstractApiController
      * filters and the search, in the folder's own order: the parent's
      * collection ordering when it sets one, otherwise numbered folders first
      * (ascending) and then unnumbered ones by slug. This is `sort=default`.
+     * With `$lang`, Flex pages come back in that language (see flexPages()).
      *
      * @return list<PageInterface>
      */
-    private function defaultOrderedChildren(array $filters, ?string $search = null): array
+    private function defaultOrderedChildren(array $filters, ?string $search = null, ?string $lang = null): array
     {
         // Collect direct children and find parent using Flex or Pages service
         $directory = $this->getFlexDirectory('pages');
@@ -3346,7 +3348,7 @@ class PagesController extends AbstractApiController
             $searchKeys = null;
             if ($search !== null) {
                 $searchKeys = [];
-                foreach ($directory->getCollection()->search($search) as $match) {
+                foreach ($this->flexPages($directory, $lang)->search($search) as $match) {
                     if ($match instanceof PageInterface) {
                         $searchKeys[(string) $match->getKey()] = true;
                     }
@@ -3356,7 +3358,7 @@ class PagesController extends AbstractApiController
             // Read the folder's own children rather than walking every page to
             // find them (and the folder). When the folder can't be resolved
             // that way, fall back to the walk.
-            $collection = $directory->getCollection();
+            $collection = $this->flexPages($directory, $lang);
             $folder = $this->flexFolderChildren($directory, $collection, $childRoute);
             $pageFilters = $filters;
             if ($folder !== null) {
@@ -3467,6 +3469,40 @@ class PagesController extends AbstractApiController
         }
 
         return $items;
+    }
+
+    /**
+     * Every Flex page, in `$lang` when one is given.
+     *
+     * The Flex index points each page at its default-language file, whatever
+     * language is active, so a listing read straight from it answered
+     * `?lang=fr` with English titles and slugs while GET /pages/{route}?lang=fr
+     * was right. withTranslated() points each entry at the file for `$lang`,
+     * or else the first one its fallback chain has (content_fallback, then the
+     * default language), so a page with no file in `$lang` is still listed, in
+     * the language it falls back to, and admin2 shows it as untranslated. The
+     * keys are the same, so select() and the folder lookups work unchanged.
+     *
+     * @return \Grav\Framework\Flex\Interfaces\FlexCollectionInterface|\Grav\Framework\Flex\Interfaces\FlexIndexInterface
+     */
+    private function flexPages(FlexDirectory $directory, ?string $lang)
+    {
+        $collection = $directory->getCollection();
+        if ($lang === null || !$this->isMultiLangEnabled() || !method_exists($collection, 'withTranslated')) {
+            return $collection;
+        }
+
+        return $collection->withTranslated($lang, true);
+    }
+
+    /**
+     * The `lang` query parameter, already checked by applyLanguage(), or null.
+     */
+    private static function requestedLanguage(ServerRequestInterface $request): ?string
+    {
+        $lang = $request->getQueryParams()['lang'] ?? null;
+
+        return is_string($lang) && $lang !== '' ? $lang : null;
     }
 
     /**
