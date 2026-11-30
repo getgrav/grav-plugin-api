@@ -107,6 +107,49 @@ class UnsubscribedHandlersTest extends TestCase
         $this->assertSame([], $this->calls);
     }
 
+    /**
+     * Grav's plugin collection is a stateful \Iterator, so every foreach over
+     * it shares one position. Core's Plugins::all() (behind GPM's installed
+     * list) initialises each plugin's blueprint inside such a loop, and a
+     * blueprint with `data-options@: Pages::types` fires onGetPageBlueprints
+     * from there on a cold cache. If the bridge walks the same collection, the
+     * outer loop ends after that plugin and GPM lists only the plugins before
+     * it (getgrav/grav-plugin-admin2#230).
+     */
+    #[Test]
+    public function bridging_inside_a_loop_over_the_collection_does_not_cut_that_loop_short(): void
+    {
+        if (!class_exists(\Grav\Common\Iterator::class)) {
+            $this->markTestSkipped('Needs Grav core.');
+        }
+
+        $collection = new \Grav\Common\Iterator([
+            'classic' => $this->plugin('classic'),
+            'comments-pro' => $this->plugin('comments-pro'),
+            'login' => $this->plugin('login'),
+        ]);
+
+        $visited = [];
+        foreach ($collection as $plugin) {
+            $visited[] = $plugin->name;
+            if ($plugin->name === 'comments-pro') {
+                UnsubscribedHandlers::call(
+                    'onGetPageBlueprints',
+                    new Event(),
+                    $collection,
+                    [],
+                    fn (string $slug): bool => true,
+                    function (string $message): void {
+                        $this->warnings[] = $message;
+                    },
+                );
+            }
+        }
+
+        $this->assertSame(['classic', 'comments-pro', 'login'], $visited);
+        $this->assertSame(['classic', 'comments-pro', 'login'], $this->calls);
+    }
+
     #[Test]
     public function a_failing_handler_is_logged_and_the_rest_still_run(): void
     {

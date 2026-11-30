@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Grav\Plugin\Api\Services;
 
 use Grav\Common\Grav;
+use Grav\Common\Iterator as GravIterator;
 use RocketTheme\Toolbox\Event\Event;
 use Throwable;
 
@@ -68,6 +69,15 @@ final class UnsubscribedHandlers
             if (is_array($listener) && isset($listener[0]) && is_object($listener[0])) {
                 $subscribed[spl_object_id($listener[0])] = true;
             }
+        }
+
+        // Grav's plugin collection is a stateful \Iterator: every foreach over
+        // it moves the same position. These events can fire while another loop
+        // is part-way through it (core's Plugins::all() initialises each
+        // plugin's blueprint in turn, and one with `data-options@: Pages::types`
+        // scans the page types), so walk a copy and leave that position alone.
+        if ($plugins instanceof GravIterator) {
+            $plugins = $plugins->toArray();
         }
 
         foreach ($plugins as $plugin) {
