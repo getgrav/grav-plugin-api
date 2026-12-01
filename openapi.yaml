@@ -8202,7 +8202,7 @@ paths:
                         message:
                           type: string
                           description: Summary message for the report.
-                          example: "Security Scan complete: No issues found."
+                          example: "Security Scan complete: No XSS issues found in page content."
                         meta:
                           type: object
                           additionalProperties: true
