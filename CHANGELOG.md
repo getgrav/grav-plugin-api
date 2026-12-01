@@ -1,3 +1,10 @@
+# v1.1.30
+## 12/01/2026
+
+1. [](#bugfix)
+    * On multi-language sites, page lists with a content language selected (Admin2's Pages list, tree and columns, the page navigator, module lists and search) show that language's titles and slugs instead of the default language's. Pages without a translation are still listed in the language they fall back to
+    * The Grav Security report says it found no XSS issues in page content, instead of "No issues found", which read as if the whole site had been checked [getgrav/grav#4433](https://github.com/getgrav/grav/issues/4433)
+
 # v1.1.29
 ## 11/30/2026
 

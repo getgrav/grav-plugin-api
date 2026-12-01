@@ -192,8 +192,10 @@ class ReportsController extends AbstractApiController
             'provider' => 'core',
             'component' => null,
             'status' => $issueCount === 0 ? 'success' : 'warning',
+            // This scan reads page content only. Say so, so a clean result is not taken
+            // as covering server configuration (the dashboard's storage check does that).
             'message' => $issueCount === 0
-                ? 'Security Scan complete: No issues found.'
+                ? 'Security Scan complete: No XSS issues found in page content.'
                 : "Security Scan complete: {$issueCount} potential XSS issue" . ($issueCount > 1 ? 's' : '') . ' found...',
             'items' => $items,
         ];
