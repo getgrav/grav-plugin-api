@@ -1,5 +1,5 @@
 # v1.1.30
-## 11/30/2026
+## 12/01/2026
 
 1. [](#bugfix)
     * On multi-language sites, page lists with a content language selected (Admin2's Pages list, tree and columns, the page navigator, module lists and search) show that language's titles and slugs instead of the default language's. Pages without a translation are still listed in the language they fall back to
