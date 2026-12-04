@@ -1,3 +1,9 @@
+# v1.1.31
+## 12/04/2026
+
+1. [](#bugfix)
+    * A user manager who isn't a super admin only sees, resends and revokes the invitations they could have created themselves: none that carry groups, super-admin access or a permission they don't hold
+
 # v1.1.30
 ## 12/01/2026
 
