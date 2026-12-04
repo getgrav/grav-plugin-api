@@ -12694,7 +12694,7 @@ paths:
       description: |
         Returns all pending user invitations, most recent first. Expired invitations are purged from the store before listing. The pre-set `access` map is not included, but each entry carries its `token`, which is the credential the invitee uses to accept.
 
-        Requires `api.users.write`, like creating, resending and revoking: the token alone accepts the invite, so read-only users cannot list them.
+        Requires `api.users.write`, like creating, resending and revoking: the token alone accepts the invite, so read-only users cannot list them. A caller that is not a super-admin within its API-key scope sees only the invitations it could have created itself: none with groups, a super flag, or a permission the caller does not hold.
       responses:
         "200":
           description: Invitations returned.
@@ -12803,7 +12803,7 @@ paths:
       tags: [Users]
       summary: Revoke an invitation
       description: |
-        Deletes a pending invitation so its link no longer works. Requires `api.users.write`. Demo accounts are refused. The response sets `X-Invalidates: invitations:list`.
+        Deletes a pending invitation so its link no longer works. Requires `api.users.write`. A caller that is not a super-admin within its API-key scope can only revoke invitations it could have created itself, and gets 404 for any other. Demo accounts are refused. The response sets `X-Invalidates: invitations:list`.
       parameters:
         - $ref: "#/components/parameters/InvitationToken"
       responses:
@@ -12839,7 +12839,7 @@ paths:
       description: |
         Sends the invitation email again for a pending, unexpired invite. The token and expiry are unchanged. Unlike `POST /invitations`, this fails with 422 when email is not configured. The link host follows the same allowlist rules as invitation creation.
 
-        Requires `api.users.write`. Demo accounts are refused.
+        Requires `api.users.write`. A caller that is not a super-admin within its API-key scope can only resend invitations it could have created itself, and gets 404 for any other. Demo accounts are refused.
       parameters:
         - $ref: "#/components/parameters/InvitationToken"
       requestBody:

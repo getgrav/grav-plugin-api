@@ -11,6 +11,7 @@ use Grav\Common\User\Interfaces\UserInterface;
 use Grav\Common\Utils;
 use Grav\Plugin\Api\Exceptions\ApiException;
 use Grav\Plugin\Api\Exceptions\ConflictException;
+use Grav\Plugin\Api\Exceptions\ForbiddenException;
 use Grav\Plugin\Api\Exceptions\NotFoundException;
 use Grav\Plugin\Api\Exceptions\ValidationException;
 use Grav\Plugin\Api\Invitations\InviteStore;
@@ -50,7 +51,10 @@ class InvitationsController extends AbstractApiController
      *
      * Needs api.users.write, like resend and revoke: each record carries its
      * token, and the token alone accepts the invite with the access it was
-     * issued with, so a read-only user must not be able to list them.
+     * issued with, so a read-only user must not be able to list them. For the
+     * same reason a non-super manager only sees the invites it could have
+     * created itself: listing a super admin's invite would hand the manager a
+     * credential for access that create() refuses to let it issue.
      */
     public function index(ServerRequestInterface $request): ResponseInterface
     {
@@ -61,7 +65,9 @@ class InvitationsController extends AbstractApiController
 
         $data = [];
         foreach ($store->all() as $record) {
-            $data[] = $this->serializeInvite($record);
+            if ($this->callerCouldIssue($request, $record)) {
+                $data[] = $this->serializeInvite($record);
+            }
         }
 
         // Most-recent first.
@@ -194,7 +200,7 @@ class InvitationsController extends AbstractApiController
 
         $token = (string) $this->getRouteParam($request, 'token');
         $record = $this->store()->get($token);
-        if ($record === null || InviteStore::isExpired($record)) {
+        if ($record === null || InviteStore::isExpired($record) || !$this->callerCouldIssue($request, $record)) {
             throw new NotFoundException('Invitation not found or expired.');
         }
 
@@ -223,7 +229,8 @@ class InvitationsController extends AbstractApiController
         $this->requirePermission($request, 'api.users.write');
 
         $token = (string) $this->getRouteParam($request, 'token');
-        if (!$this->store()->remove($token)) {
+        $record = $this->store()->get($token);
+        if ($record === null || !$this->callerCouldIssue($request, $record) || !$this->store()->remove($token)) {
             throw new NotFoundException('Invitation not found.');
         }
 
@@ -383,6 +390,37 @@ class InvitationsController extends AbstractApiController
         }
 
         return $access;
+    }
+
+    /**
+     * Whether the caller could have created this invite, by the rules create()
+     * applies: a super caller (within scope) any invite; anyone else only one
+     * with no groups, no super flag and no permission it does not hold. index(),
+     * resend() and delete() use it so a non-super manager never sees or acts on
+     * an invite that grants more than it may grant.
+     *
+     * @param array<string, mixed> $record
+     */
+    private function callerCouldIssue(ServerRequestInterface $request, array $record): bool
+    {
+        if ($this->isSuperWithinScope($request)) {
+            return true;
+        }
+        if (!empty($record['groups'])) {
+            return false;
+        }
+
+        $access = is_array($record['access'] ?? null) ? $record['access'] : [];
+        if ($this->stripSuperFlags($access) !== $access) {
+            return false;
+        }
+        try {
+            $this->assertCanGrantAccess($request, $access);
+        } catch (ForbiddenException) {
+            return false;
+        }
+
+        return true;
     }
 
     private function buildInviteLink(mixed $clientBaseUrl, ServerRequestInterface $request, string $token): string
