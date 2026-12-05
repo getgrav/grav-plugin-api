@@ -26,6 +26,17 @@ class DashboardController extends AbstractApiController
     use FlexBackend;
 
     /**
+     * The switches under `notifications` in admin2.yaml, each with the feed
+     * locations it turns off. `top` has no switch: a site always gets the
+     * notices it must see, such as a plugin's lockout warning.
+     */
+    private const LOCATION_SWITCHES = [
+        'dashboard_banner' => ['dashboard-banner'],
+        'dashboard' => ['dashboard', 'dashboard-row'],
+        'feed' => ['feed'],
+    ];
+
+    /**
      * GET /dashboard/notifications - Get system notifications.
      */
     public function notifications(ServerRequestInterface $request): ResponseInterface
@@ -60,8 +71,16 @@ class DashboardController extends AbstractApiController
         $notifications = $notificationsContent['data'] ?? [];
         $timeout = $this->grav['config']->get('system.session.timeout', 1800);
 
+        // With every switch off, as with classic admin's `notifications.*`,
+        // the site never asks getgrav.org for notifications at all.
+        $disabled = self::disabledLocations((array) $this->grav['config']->get('plugins.admin2.notifications', []));
+        $fetchRemote = count($disabled) < count(array_merge(...array_values(self::LOCATION_SWITCHES)));
+        if (!$fetchRemote) {
+            $notifications = [];
+        }
+
         // Refresh from remote if needed
-        if ($force || !$lastChecked || empty($notifications) || (time() - $lastChecked > $timeout)) {
+        if ($fetchRemote && ($force || !$lastChecked || empty($notifications) || (time() - $lastChecked > $timeout))) {
             try {
                 $body = Response::get('https://getgrav.org/notifications2.json?' . time());
                 $rawNotifications = json_decode($body, true);
@@ -102,6 +121,10 @@ class DashboardController extends AbstractApiController
         if (is_array($contributed)) {
             $notifications = $contributed;
         }
+
+        // Applied on read, after plugins add theirs, so a switch takes effect
+        // at once (no cache to wait out) and covers plugin entries too.
+        $notifications = self::withoutDisabled($notifications, $disabled);
 
         // Filter out hidden notifications
         foreach ($notifications as $location => &$list) {
@@ -168,6 +191,45 @@ class DashboardController extends AbstractApiController
         $file->save();
 
         return ApiResponse::noContent();
+    }
+
+    /**
+     * The feed locations a site turned off in admin2.yaml.
+     *
+     * @param array<string, mixed> $switches
+     * @return string[]
+     */
+    public static function disabledLocations(array $switches): array
+    {
+        $disabled = [];
+        foreach (self::LOCATION_SWITCHES as $key => $locations) {
+            if (!self::isOn($switches[$key] ?? true)) {
+                array_push($disabled, ...$locations);
+            }
+        }
+
+        return $disabled;
+    }
+
+    /**
+     * Drop the locations a site turned off.
+     *
+     * @param array<string, array<int, array<string, mixed>>> $notifications
+     * @param string[] $disabled
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    public static function withoutDisabled(array $notifications, array $disabled): array
+    {
+        foreach ($disabled as $location) {
+            unset($notifications[$location]);
+        }
+
+        return $notifications;
+    }
+
+    private static function isOn(mixed $value): bool
+    {
+        return !in_array($value, [false, 0, '0', 'false', ''], true);
     }
 
     /**

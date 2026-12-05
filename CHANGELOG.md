@@ -1,3 +1,13 @@
+# v1.1.33
+## 12/05/2026
+
+1. [](#new)
+    * Admin2's new `notifications` switches turn off the dashboard banner, dashboard notices and news notices from getgrav.org for the whole site. With all three off the API no longer asks getgrav.org for notifications. Thanks @slalabs [getgrav/grav-plugin-admin2#234](https://github.com/getgrav/grav-plugin-admin2/issues/234)
+2. [](#improved)
+    * The bundled cap-php is updated to 1.3.0 (capjs-core 0.1.23), so Admin2's login captcha has fewer false positives on real browsers
+3. [](#bugfix)
+    * Saving a page that sets, changes or removes its Published setting now takes the publish permission, as creating a page already did, so a page rule that lets someone edit but not publish holds after the page is created
+
 # v1.1.32
 ## 12/05/2026
 

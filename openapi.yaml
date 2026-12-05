@@ -8750,6 +8750,9 @@ paths:
         through the `onApiDashboardNotifications` event. Notifications the
         caller has hidden are left out (until their `reappear_after` delay
         passes). A failed fetch is silent and returns the cached copy.
+        Locations turned off under `notifications` in admin2.yaml
+        (`dashboard_banner`, `dashboard`, `feed`) are left out, and with
+        all of them off getgrav.org is never asked.
         Requires `api.system.read`.
       parameters:
         - name: location
