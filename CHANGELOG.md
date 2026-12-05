@@ -1,3 +1,9 @@
+# v1.1.33
+## 12/05/2026
+
+1. [](#new)
+    * Admin2's new `notifications` switches turn off the dashboard banner, dashboard notices and news notices from getgrav.org for the whole site. With all three off the API no longer asks getgrav.org for notifications. Thanks @slalabs [getgrav/grav-plugin-admin2#234](https://github.com/getgrav/grav-plugin-admin2/issues/234)
+
 # v1.1.32
 ## 12/05/2026
 
