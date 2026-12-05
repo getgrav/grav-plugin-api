@@ -1214,6 +1214,7 @@ class PagesController extends AbstractApiController
             // ETag validation for conflict detection
             $currentData = $this->serializer->serialize($page);
             $this->validateEtag($request, $this->pageEtag($page, $currentData));
+            $publishedBefore = self::publishedSetting($this->headerToArray($page->header()));
 
             $body = $this->getRequestBody($request);
 
@@ -1336,6 +1337,14 @@ class PagesController extends AbstractApiController
                 $header['visible'] = (bool) $body['visible'];
                 $page->header((object) $header);
                 $page->visible((bool) $body['visible']);
+            }
+
+            // Setting, changing or removing `published` publishes or unpublishes
+            // the page (removing it hands over to the dates), so it takes the
+            // publish permission, as creating does (admin2#226).
+            if (self::publishedSetting($this->headerToArray($page->header())) !== $publishedBefore
+                && !($this->pageCapabilities($request, $page, false)['publish'] ?? false)) {
+                throw new ForbiddenException('You may edit this page, but not publish or unpublish it.');
             }
 
             // Allow plugins to modify the page before save
@@ -3772,6 +3781,19 @@ class PagesController extends AbstractApiController
         });
 
         return $pages;
+    }
+
+    /**
+     * A header's own `published` setting: true, false, or null when it has none
+     * and the dates decide.
+     *
+     * @param array<string, mixed> $header
+     */
+    public static function publishedSetting(array $header): ?bool
+    {
+        return array_key_exists('published', $header) && $header['published'] !== null
+            ? (bool) $header['published']
+            : null;
     }
 
     /**
