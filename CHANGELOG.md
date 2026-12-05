@@ -1,3 +1,9 @@
+# v1.1.32
+## 12/05/2026
+
+1. [](#bugfix)
+    * Saving a translation override clears the compiled language cache on a site with no `user/env/<host>` folder too. It now finds the cache files by Grav 2.2.39's `Setup::cacheKey()`, and falls back to the environment name on older Grav versions
+
 # v1.1.31
 ## 12/04/2026
 

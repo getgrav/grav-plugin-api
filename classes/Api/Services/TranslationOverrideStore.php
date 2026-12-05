@@ -365,7 +365,10 @@ final class TranslationOverrideStore
             return;
         }
 
-        $environment = $this->grav['setup']->environment ?? '';
+        // Grav 2.2.39+ names compiled files by Setup::cacheKey(), which differs from the
+        // environment name for hosts without an environment folder.
+        $setup = $this->grav['setup'];
+        $environment = method_exists($setup, 'cacheKey') ? $setup->cacheKey() : ($setup->environment ?? '');
         foreach (["master-{$environment}.php", "filelist-languages-{$environment}.php"] as $name) {
             $path = "{$dir}/{$name}";
             if (is_file($path)) {
