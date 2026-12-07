@@ -3855,9 +3855,12 @@ paths:
         Return every taxonomy type (e.g. `category`, `tag`) and the set of
         values currently in use across all pages. Every type declared in
         `site.taxonomies` is included, with an empty list when no page uses
-        it yet.
+        it yet. On a multi-language site, `lang` returns the values used in
+        that language's pages (including pages it falls back to).
 
         Requires `api.pages.read`.
+      parameters:
+        - $ref: "#/components/parameters/lang"
       responses:
         "200":
           description: Taxonomy map returned successfully.

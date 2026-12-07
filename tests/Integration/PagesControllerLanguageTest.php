@@ -345,6 +345,44 @@ class PagesControllerLanguageTest extends \PHPUnit\Framework\TestCase
         return ['flex' => [true], 'pages' => [false]];
     }
 
+    /**
+     * getgrav/grav#4448: GET /taxonomy ignored ?lang and always answered with
+     * the values used in the default language's pages, so admin2's tag
+     * suggestions never offered tags only used in a translation.
+     */
+    public function testTaxonomyWithLangReturnsThatLanguagesValues(): void
+    {
+        $this->createMultilangPage('post', [
+            'en' => "title: Post\ntaxonomy:\n  tag: [english-only, shared]\n",
+            'fr' => "title: Article\ntaxonomy:\n  tag: [french-only, shared]\n",
+        ], []);
+
+        $controller = $this->createPagesController();
+        $tags = fn (array $query): array => json_decode((string) $controller->taxonomy(
+            $this->makeRequest('GET', '/api/v1/taxonomy', [], [], $query)
+        )->getBody(), true)['data']['tag'] ?? [];
+
+        $en = $tags([]);
+        sort($en);
+        self::assertSame(['english-only', 'shared'], $en, 'Without ?lang the default language is used');
+
+        $fr = $tags(['lang' => 'fr']);
+        sort($fr);
+        self::assertSame(['french-only', 'shared'], $fr);
+
+        $en = $tags(['lang' => 'en']);
+        sort($en);
+        self::assertSame(['english-only', 'shared'], $en, 'Switching back answers in English again');
+    }
+
+    public function testTaxonomyWithAnUnknownLangIsRefused(): void
+    {
+        $controller = $this->createPagesController();
+
+        $this->expectException(\Grav\Plugin\Api\Exceptions\ValidationException::class);
+        $controller->taxonomy($this->makeRequest('GET', '/api/v1/taxonomy', [], [], ['lang' => 'zz']));
+    }
+
     // =========================================================================
     // Helper methods
     // =========================================================================

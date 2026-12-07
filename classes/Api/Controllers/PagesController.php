@@ -2923,13 +2923,22 @@ class PagesController extends AbstractApiController
 
     /**
      * GET /taxonomy - List all taxonomy types and their values.
+     *
+     * Core builds the taxonomy map with the pages, for the language that is
+     * active, so `?lang=` answers with the values used in that language's
+     * pages (getgrav/grav#4448). On a warm cache that is one cache read.
      */
     public function taxonomy(ServerRequestInterface $request): ResponseInterface
     {
         $this->requirePermission($request, self::PERMISSION_READ);
-        $this->enablePages();
+        $previousLang = $this->applyLanguage($request);
 
-        $raw = $this->grav['taxonomy']->taxonomy();
+        try {
+            $this->enablePages();
+            $raw = $this->grav['taxonomy']->taxonomy();
+        } finally {
+            $this->restoreLanguage($previousLang);
+        }
 
         // Seed every declared taxonomy type (site.taxonomies) so the admin can
         // add categories/tags even when no page uses them yet. Without this the
