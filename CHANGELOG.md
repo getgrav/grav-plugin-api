@@ -1,3 +1,10 @@
+# v1.1.34
+## 12/07/2026
+
+1. [](#bugfix)
+    * `GET /taxonomy` honors `?lang=`, returning the taxonomy values used in that language's pages, so Admin2 can suggest the tags of the translation being edited [getgrav/grav#4448](https://github.com/getgrav/grav/issues/4448)
+    * Config values supplied through `GRAV_CONFIG__*` environment variables are kept out of the saved YAML file on servers that only expose them through `$_SERVER` or `$_ENV`, matching the check core uses to apply them
+
 # v1.1.33
 ## 12/05/2026
 

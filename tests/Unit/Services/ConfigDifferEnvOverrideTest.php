@@ -61,6 +61,21 @@ class ConfigDifferEnvOverrideTest extends TestCase
     }
 
     #[Test]
+    public function override_keys_resolve_when_switch_is_only_in_server_vars(): void
+    {
+        // Hosts that disable putenv() (or a SAPI that fills only $_SERVER)
+        // still get the override applied by core, so it must be skipped here.
+        $this->touched[] = 'GRAV_CONFIG__plugins__email__mailer__smtp__password';
+        $_SERVER['GRAV_CONFIG'] = 'true';
+        $_SERVER['GRAV_CONFIG__plugins__email__mailer__smtp__password'] = 'secret';
+
+        $this->assertSame(
+            ['plugins.email.mailer.smtp.password'],
+            $this->differ->environmentOverrideKeys(),
+        );
+    }
+
+    #[Test]
     public function override_keys_apply_aliases_for_hyphenated_paths(): void
     {
         $this->setVar('GRAV_CONFIG', 'true');
