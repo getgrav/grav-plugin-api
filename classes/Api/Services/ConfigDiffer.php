@@ -381,11 +381,16 @@ class ConfigDiffer
      */
     public function environmentOverrideKeys(): array
     {
-        if (!getenv('GRAV_CONFIG')) {
+        // Same gate as core: a SAPI that fills only $_SERVER/$_ENV (Apache
+        // SetEnv, nginx fastcgi_param, or a .env on hosts that disable
+        // putenv()) still applies the overrides, so they must be skipped here
+        // too or a save writes the env-supplied value into the YAML file.
+        $prefix = 'GRAV_CONFIG';
+        $vars = $_ENV + $_SERVER;
+        if (empty($vars[$prefix]) && !getenv($prefix)) {
             return [];
         }
 
-        $prefix = 'GRAV_CONFIG';
         $cPrefix = $prefix . '__';
         $aPrefix = $prefix . '_ALIAS__';
         $cLen = strlen($cPrefix);
