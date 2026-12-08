@@ -1,3 +1,9 @@
+# v1.1.35
+## 12/08/2026
+
+1. [](#improved)
+    * `POST /gpm/update-all` takes an optional `type` of `plugin` or `theme` to update only that kind, so Admin2's Plugins and Themes pages update only what their dialog lists. Without it both are updated, as before [getgrav/grav-plugin-admin2#236](https://github.com/getgrav/grav-plugin-admin2/issues/236)
+
 # v1.1.34
 ## 12/07/2026
 
