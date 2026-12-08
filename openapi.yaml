@@ -6763,12 +6763,27 @@ paths:
       tags: [GPM]
       summary: Update all packages
       description: |
-        Update all installed plugins and themes that have available updates.
+        Update all installed plugins and themes that have available updates,
+        or only the plugins or only the themes when `type` is sent.
         The repository cache is refreshed first. Each package goes through
         the same dependency checks as `POST /gpm/update`; a package that
         fails does not stop the others, so the response is 200 even when
-        some (or all) packages land in `failed`. No request body.
+        some (or all) packages land in `failed`. Plugins a package depends
+        on are installed or updated with it whatever `type` is, and are
+        listed in `cascaded_dependencies`. The request body is optional.
         Requires `api.gpm.write`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum: [plugin, theme]
+                  description: Update only plugins or only themes. Leave it out to update both.
+                  example: plugin
       responses:
         "200":
           description: Update run finished. Check `failed` for packages that were not updated.
@@ -6828,6 +6843,16 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          description: "`type` is something other than `plugin` or `theme`. Nothing was updated."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 422
+                title: Unprocessable Entity
+                detail: "Invalid package type. Must be 'plugin' or 'theme'."
         "429":
           $ref: "#/components/responses/TooManyRequests"
 

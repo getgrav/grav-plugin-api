@@ -649,10 +649,20 @@ class GpmController extends AbstractApiController
      * Packages whose requirements aren't met land in `failed[]` with a
      * toast-friendly message; packages already brought current as a cascade dep
      * of a prior iteration land in `skipped[]`.
+     *
+     * An optional `type` of `plugin` or `theme` limits the run to that kind,
+     * so the Plugins and Themes pages update only what their dialog listed.
+     * Without it both are updated. Plugins a theme depends on are still
+     * installed or updated as its dependencies.
      */
     public function updateAll(ServerRequestInterface $request): ResponseInterface
     {
         $this->requirePermission($request, self::PERMISSION_WRITE);
+
+        $type = $this->getRequestBody($request)['type'] ?? null;
+        if ($type !== null && !in_array($type, ['plugin', 'theme'], true)) {
+            throw new ValidationException("Invalid package type. Must be 'plugin' or 'theme'.");
+        }
 
         $gpm = $this->getGpm(true);
         $updatable = $gpm->getUpdatable();
@@ -661,11 +671,15 @@ class GpmController extends AbstractApiController
         $cascadedDeps = [];
 
         $packages = [];
-        foreach (array_keys($updatable['plugins'] ?? []) as $slug) {
-            $packages[] = ['slug' => (string) $slug, 'isTheme' => false];
+        if ($type !== 'theme') {
+            foreach (array_keys($updatable['plugins'] ?? []) as $slug) {
+                $packages[] = ['slug' => (string) $slug, 'isTheme' => false];
+            }
         }
-        foreach (array_keys($updatable['themes'] ?? []) as $slug) {
-            $packages[] = ['slug' => (string) $slug, 'isTheme' => true];
+        if ($type !== 'plugin') {
+            foreach (array_keys($updatable['themes'] ?? []) as $slug) {
+                $packages[] = ['slug' => (string) $slug, 'isTheme' => true];
+            }
         }
 
         foreach ($packages as ['slug' => $slug, 'isTheme' => $isTheme]) {

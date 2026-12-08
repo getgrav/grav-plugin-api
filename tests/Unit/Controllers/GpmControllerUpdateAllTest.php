@@ -8,6 +8,7 @@ use Grav\Common\Config\Config;
 use Grav\Common\GPM\GPM;
 use Grav\Framework\Acl\Permissions;
 use Grav\Plugin\Api\Controllers\GpmController;
+use Grav\Plugin\Api\Exceptions\ValidationException;
 use Grav\Plugin\Api\Tests\Unit\TestHelper;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -55,7 +56,7 @@ class GpmControllerUpdateAllTest extends TestCase
         rmdir($dir);
     }
 
-    private function makeRequest(): ServerRequestInterface
+    private function makeRequest(array $body = []): ServerRequestInterface
     {
         $superAdmin = TestHelper::createMockUser('admin', [
             'access' => ['api' => ['super' => true]],
@@ -65,10 +66,10 @@ class GpmControllerUpdateAllTest extends TestCase
             method: 'POST',
             path: '/api/v1/gpm/update-all',
             headers: ['Content-Type' => 'application/json'],
-            body: '{}',
+            body: json_encode((object) $body),
             attributes: [
                 'api_user' => $superAdmin,
-                'json_body' => [],
+                'json_body' => $body,
             ],
         );
     }
@@ -413,5 +414,100 @@ class GpmControllerUpdateAllTest extends TestCase
         $this->assertSame([], $body['failed']);
         $this->assertSame([], $body['skipped']);
         $this->assertSame([], $body['cascaded_dependencies']);
+    }
+
+    /**
+     * GPM mock with one updatable plugin and one updatable theme, plus a
+     * controller that records every slug it updates (admin2#236).
+     *
+     * @param array<string,array<string,string>> $depsBySlug
+     * @return array{0: GpmController, 1: \ArrayObject<int,string>}
+     */
+    private function mixedController(array $depsBySlug = ['p1' => [], 't1' => []]): array
+    {
+        $calls = new \ArrayObject();
+        $controller = $this->createController(
+            gpmFactory: fn (): GPM => $this->makeGpmMock(
+                updatable: [
+                    'plugins' => ['p1' => (object) []],
+                    'themes' => ['t1' => (object) []],
+                ],
+                isUpdatable: ['p1' => true, 't1' => true],
+                depsBySlug: $depsBySlug,
+            ),
+            installer: function (string $slug) use ($calls): bool {
+                $calls[] = "install:$slug";
+                return true;
+            },
+            updater: function (string $slug) use ($calls): bool {
+                $calls[] = "update:$slug";
+                return true;
+            },
+        );
+
+        return [$controller, $calls];
+    }
+
+    #[Test]
+    public function type_plugin_updates_only_plugins(): void
+    {
+        [$controller, $calls] = $this->mixedController();
+
+        $body = $this->decode($controller->updateAll($this->makeRequest(['type' => 'plugin'])));
+
+        $this->assertSame(['update:p1'], $calls->getArrayCopy());
+        $this->assertSame(['p1'], $body['updated']);
+    }
+
+    #[Test]
+    public function type_theme_updates_only_themes(): void
+    {
+        [$controller, $calls] = $this->mixedController();
+
+        $body = $this->decode($controller->updateAll($this->makeRequest(['type' => 'theme'])));
+
+        $this->assertSame(['update:t1'], $calls->getArrayCopy());
+        $this->assertSame(['t1'], $body['updated']);
+    }
+
+    #[Test]
+    public function type_theme_still_installs_the_plugins_a_theme_needs(): void
+    {
+        // A theme's plugin dependency is part of updating that theme, even
+        // though the run is limited to themes.
+        [$controller, $calls] = $this->mixedController(['p1' => [], 't1' => ['p1' => 'update']]);
+
+        $body = $this->decode($controller->updateAll($this->makeRequest(['type' => 'theme'])));
+
+        $this->assertSame(['install:p1', 'update:t1'], $calls->getArrayCopy());
+        $this->assertSame(['t1'], $body['updated']);
+        $this->assertSame(['p1'], $body['cascaded_dependencies']);
+        $this->assertSame([], $body['skipped']);
+    }
+
+    #[Test]
+    public function no_type_still_updates_plugins_and_themes(): void
+    {
+        [$controller, $calls] = $this->mixedController();
+
+        $body = $this->decode($controller->updateAll($this->makeRequest()));
+
+        $this->assertSame(['update:p1', 'update:t1'], $calls->getArrayCopy());
+        $this->assertSame(['p1', 't1'], $body['updated']);
+    }
+
+    #[Test]
+    public function rejects_an_unknown_type_before_updating_anything(): void
+    {
+        foreach (['plugins', 'all', ['plugin']] as $bad) {
+            [$controller, $calls] = $this->mixedController();
+            try {
+                $controller->updateAll($this->makeRequest(['type' => $bad]));
+                $this->fail('Expected a ValidationException for type ' . json_encode($bad));
+            } catch (ValidationException $e) {
+                $this->assertStringContainsString("Must be 'plugin' or 'theme'", $e->getMessage());
+            }
+            $this->assertSame([], $calls->getArrayCopy());
+        }
     }
 }
