@@ -6,6 +6,7 @@ namespace Grav\Plugin\Api\Controllers;
 
 use Grav\Common\Backup\Backups;
 use Grav\Common\Language\LanguageCodes;
+use Grav\Plugin\Api\Exceptions\ApiException;
 use Grav\Plugin\Api\Exceptions\NotFoundException;
 use Grav\Plugin\Api\Exceptions\ValidationException;
 use Grav\Plugin\Api\Response\ApiResponse;
@@ -599,7 +600,16 @@ class SystemController extends AbstractApiController
             $backups->init();
         }
 
-        $result = Backups::backup();
+        // Backups::backup() and the archiver throw for a bad profile root or an
+        // archive that cannot be written. Only operators trusted with the whole
+        // site archive get here, so give them the reason instead of the
+        // router's generic 500 (grav#4455).
+        try {
+            $result = Backups::backup();
+        } catch (\RuntimeException|\InvalidArgumentException $e) {
+            $this->grav['log']->error('Backup failed: ' . $e->getMessage());
+            throw new ApiException(500, 'Backup Failed', $e->getMessage(), previous: $e);
+        }
 
         $filename = basename($result);
         $size = file_exists($result) ? filesize($result) : 0;
