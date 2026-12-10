@@ -3176,8 +3176,10 @@ class PagesController extends AbstractApiController
             // page is a real file-backed page with route '/', and a page
             // carrying `routes.default: ''` is a real page whose route is the
             // empty string, so ask root() rather than testing the route for
-            // truthiness (getgrav/grav-plugin-api#34).
-            if ($page->root() || !self::hasContentFile($page)) {
+            // truthiness (getgrav/grav-plugin-api#34). A folder with no
+            // content file is a page to Grav and stays listed, as Flex lists it
+            // and classic Admin shows it as a folder (admin2#239).
+            if ($page->root()) {
                 continue;
             }
 
@@ -3425,8 +3427,9 @@ class PagesController extends AbstractApiController
             $header = $parent->header();
 
             // Use ->get() for nested dot-notation access (works for both stdClass and Header objects)
+            // A folder-only parent has no header at all (admin2#239).
             $getVal = function (string $key, $default = null) use ($header) {
-                if (method_exists($header, 'get')) {
+                if (is_object($header) && method_exists($header, 'get')) {
                     return $header->get($key, $default);
                 }
                 // Fallback for stdClass: walk dot-path

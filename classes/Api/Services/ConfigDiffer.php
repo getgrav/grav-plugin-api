@@ -176,7 +176,7 @@ class ConfigDiffer
             // asking Blueprints for `plugins/<name>` yields an empty schema, and
             // an empty schema would make every top-level key look like an
             // undefined (therefore atomic) value. Load those files directly.
-            $file = $this->extensionBlueprintFile($scope);
+            $file = ConfigScopes::extensionBlueprintFile($this->grav, $scope);
             if ($file !== null) {
                 $blueprint = new Blueprint($file);
                 $blueprint->load();
@@ -191,27 +191,6 @@ class ConfigDiffer
         }
 
         return $this->blueprints[$scope] = $blueprint;
-    }
-
-    /**
-     * Path to the blueprints.yaml of the plugin or theme $scope names, or null
-     * when the scope is not an extension (or ships no blueprint).
-     */
-    private function extensionBlueprintFile(string $scope): ?string
-    {
-        $path = match (true) {
-            str_starts_with($scope, 'plugins/') => $this->grav['locator']->findResource('plugin://' . substr($scope, 8)),
-            str_starts_with($scope, 'themes/') => $this->grav['locator']->findResource('themes://' . substr($scope, 7)),
-            default => null,
-        };
-
-        if (!is_string($path) || $path === '') {
-            return null;
-        }
-
-        $file = $path . '/blueprints.yaml';
-
-        return is_file($file) ? $file : null;
     }
 
     /**

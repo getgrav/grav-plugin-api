@@ -3258,6 +3258,165 @@ paths:
         "422": { $ref: "#/components/responses/ValidationError" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /upload-links:
+    post:
+      operationId: createUploadLink
+      tags: [Media]
+      summary: Create an upload link for a page
+      description: |
+        Create a short-lived URL where a person can add files to a page's media in their browser, without signing in. Made for assistants in chat clients (claude.ai, ChatGPT) that can see an attached image but can't pass its bytes to a tool: the assistant shows the link, the person drops the file onto the page it opens, and the assistant then reads the page's media.
+
+        Uploads through the link run as the account that created it, through the same checks as `POST /pages/{route}/media`, and an API key's scopes still cap them. The link takes images, video, audio and PDF only, at most `max_files` files, and expires after `upload_links.ttl` minutes (default 15). It stops working early if the account is disabled or signed out everywhere, or the API key that created it is revoked. The URL is built from the site's trusted host (`system.custom_base_url`, else `login.site_host`, else the request).
+
+        Requires `api.media.write` and the right to change this page's media.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [route]
+              properties:
+                route:
+                  type: string
+                  description: Route of the page the files are for.
+                  example: /blog/my-post
+                max_files:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  default: 10
+                  description: How many files the link accepts in total.
+      responses:
+        "201":
+          description: The upload link.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        format: uri
+                        description: The page to open. Its token is the only credential, so share it only with the person uploading.
+                      route:
+                        type: string
+                      expires_at:
+                        type: string
+                        format: date-time
+                      max_files:
+                        type: integer
+                      accepts:
+                        type: array
+                        items:
+                          type: string
+                        description: File extensions the link takes.
+                      max_file_size:
+                        type: integer
+                        description: Largest file the site accepts, in bytes (the lower of PHP's limits and the API's 64 MB cap).
+              example:
+                data:
+                  url: https://example.com/api/v1/upload-links/4f0c9d2e7b1a6c3f8e5d0b9a2c7f4e1d6b3a8c5f0e2d7b4a
+                  route: /blog/my-post
+                  expires_at: "2026-12-10T18:31:16+00:00"
+                  max_files: 10
+                  accepts: [jpg, jpeg, png, gif, webp, avif, svg, mp4, webm, mov, m4v, mp3, m4a, ogg, wav, flac, pdf]
+                  max_file_size: 67108864
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /upload-links/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        description: The token from the upload link's URL.
+        schema:
+          type: string
+    get:
+      operationId: showUploadLink
+      tags: [Media]
+      summary: Open an upload link
+      description: |
+        The upload page itself: an HTML page where the person drops or pastes files, which it posts back to the same URL. An unknown or expired link answers 404 with a page saying so. Public: the token is the only credential.
+      security: []
+      responses:
+        "200":
+          description: The upload page.
+          content:
+            text/html:
+              schema:
+                type: string
+        "404":
+          description: The link is unknown, expired, or no longer valid.
+          content:
+            text/html:
+              schema:
+                type: string
+    post:
+      operationId: uploadThroughLink
+      tags: [Media]
+      summary: Upload files through an upload link
+      description: |
+        Store the posted files in the link's page media, as the account that created the link. Takes images, video, audio and PDF only. Public: the token is the only credential.
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: The files were stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      files:
+                        type: array
+                        items:
+                          type: string
+                        description: Names the files were stored under.
+                      remaining:
+                        type: integer
+                        description: How many more files the link takes.
+              example:
+                data:
+                  files: [hero.webp]
+                  remaining: 9
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "410":
+          description: The link has expired, is no longer valid, or has taken all its files.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: 410
+                title: Gone
+                detail: This upload link has expired. Ask for a new one.
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
   /media:
     get:
       operationId: listSiteMedia

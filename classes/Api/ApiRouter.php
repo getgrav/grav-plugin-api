@@ -44,6 +44,7 @@ use Grav\Plugin\Api\Controllers\TranslationsEditorController;
 use Grav\Plugin\Api\Controllers\UsersController;
 use Grav\Plugin\Api\Controllers\GroupsController;
 use Grav\Plugin\Api\Controllers\InvitationsController;
+use Grav\Plugin\Api\Controllers\UploadLinksController;
 use Grav\Plugin\Api\Controllers\AccountsConfigController;
 use Grav\Plugin\Api\Controllers\WebhookController;
 use Grav\Plugin\Api\Controllers\DemoController;
@@ -191,6 +192,10 @@ class ApiRouter extends ProcessorBase
                 // same-origin scripts (see GpmController::moduleScript). Reads
                 // only; the same files are public on disk.
                 'GET ' . $apiBase . '/admin-next/modules/',
+                // Upload links: the token in the path is the credential
+                // (UploadLinksController). Creating one, POST /upload-links
+                // with no trailing segment, is not covered and needs auth.
+                $apiBase . '/upload-links/',
             ];
             $publicExact = [
                 $apiBase . '/ping',
@@ -376,6 +381,8 @@ class ApiRouter extends ProcessorBase
         } catch (Throwable $e) {
             if ($e instanceof \RuntimeException && $e->getMessage() === "Encoding YAML failed: '<<' cannot be used as a key") {
                 $response = ErrorResponse::create(422, 'Unprocessable Entity', "'<<' cannot be used as a YAML key.");
+            } elseif ($e instanceof \Grav\Framework\Flex\FlexRestrictException) {
+                $response = $this->flexRestrictResponse($e);
             } elseif ($e instanceof \RuntimeException && $e->getCode() === 409) {
                 $response = ErrorResponse::create(409, 'Conflict', 'The saved record has changed. Reload it before saving again.');
             } else {
@@ -404,6 +411,35 @@ class ApiRouter extends ProcessorBase
         $this->stopTimer();
 
         return $response;
+    }
+
+    /**
+     * A Flex delete core refused because of relations (`on_delete`), from any controller (users, groups, plugins):
+     * the 409 the flex-objects API sends, with counts only. This handler doesn't know what the caller may list, so it
+     * never names the objects that point at the deleted one.
+     */
+    protected function flexRestrictResponse(\Grav\Framework\Flex\FlexRestrictException $e): ResponseInterface
+    {
+        if ($e->getReason() === $e::TOO_LARGE) {
+            return ErrorResponse::problem(409, 'Conflict', $e->getMessage(), ['code' => 'flex_delete_too_large', 'writes' => $e->getWrites()]);
+        }
+
+        $flex = $this->container['flex'] ?? null;
+        $blockers = [];
+        foreach ($e->getBlockers() as $entry) {
+            $relation = $entry['relation'];
+            $directory = is_object($flex) && method_exists($flex, 'getDirectory') ? $flex->getDirectory($relation->sourceType) : null;
+            $blockers[] = [
+                'relation' => $relation->inverse ?? $relation->name,
+                'type' => $relation->sourceType,
+                'field' => $relation->field,
+                'title' => $directory ? $directory->getTitle() : $relation->sourceType,
+                'count' => $entry['count'],
+                'items' => [],
+            ];
+        }
+
+        return ErrorResponse::problem(409, 'Conflict', $e->getMessage(), ['code' => 'flex_restricted', 'blockers' => $blockers]);
     }
 
     /**
@@ -878,6 +914,12 @@ class ApiRouter extends ProcessorBase
         // Read-only browse for blueprint `folder:` fields (filepicker, mediapicker, …)
         // — any Grav stream, `self@:` token, or relative path under user/.
         $r->addRoute('GET', '/blueprint-files', [BlueprintFilesController::class, 'list']);
+
+        // Upload links: a short-lived URL where a person adds files to a page's
+        // media, for assistants that can't pass an attachment's bytes to a tool.
+        $r->addRoute('POST', '/upload-links', [UploadLinksController::class, 'create']);
+        $r->addRoute('GET', '/upload-links/{token}', [UploadLinksController::class, 'page']);
+        $r->addRoute('POST', '/upload-links/{token}', [UploadLinksController::class, 'upload']);
 
         // Site-level media
         $r->addRoute('GET', '/media', [MediaController::class, 'siteMedia']);

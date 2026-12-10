@@ -12,6 +12,7 @@ use Grav\Plugin\Api\Exceptions\NotFoundException;
 use Grav\Plugin\Api\Exceptions\ValidationException;
 use Grav\Plugin\Api\Response\ApiResponse;
 use Grav\Plugin\Api\Services\BackupJobSwitch;
+use Grav\Plugin\Api\Services\BlueprintLoader;
 use Grav\Plugin\Api\Services\ConfigDiffer;
 use Grav\Plugin\Api\Services\ConfigScopes;
 use Grav\Plugin\Api\Services\ConfigSecretMasker;
@@ -588,6 +589,16 @@ class ConfigController extends AbstractApiController
     private function loadBlueprint(string $scope): ?\Grav\Common\Data\Blueprint
     {
         try {
+            // A plugin or theme scope is described by the extension's own
+            // blueprints.yaml. Blueprints() can't find those (it searches the
+            // `blueprints://` stream) and returns an empty schema, which would
+            // skip validation, XSS checks and field filtering for every
+            // plugin and theme save.
+            $file = ConfigScopes::extensionBlueprintFile($this->grav, $scope);
+            if ($file !== null) {
+                return (new BlueprintLoader($this->grav))->config($file);
+            }
+
             $blueprintKey = ConfigScopes::blueprintKey($this->grav, $scope);
 
             if ($blueprintKey === null) {

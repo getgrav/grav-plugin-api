@@ -157,4 +157,16 @@ class BlueprintCommonAttributesTest extends TestCase
         $this->assertTrue($fields[0]['show_fullpath']);
         $this->assertSame(2, $fields[0]['limit_levels']);
     }
+
+    #[Test]
+    public function a_relation_field_names_the_directory_it_points_at(): void
+    {
+        // Flex Objects 2.0: Admin2's relation picker reads `to` to load the target list.
+        $fields = $this->serialize([
+            'groups' => ['type' => 'relation', 'to' => 'user-groups', 'multiple' => true, 'options' => ['editors' => 'Editors']],
+        ]);
+
+        $this->assertSame('user-groups', $fields[0]['to']);
+        $this->assertSame([['value' => 'editors', 'label' => 'Editors']], $fields[0]['options']);
+    }
 }
