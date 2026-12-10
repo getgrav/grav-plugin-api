@@ -1,3 +1,9 @@
+# v1.1.37
+## 12/10/2026
+
+1. [](#new)
+    * Upload links: `POST /upload-links` returns a short-lived URL where a person adds files to a page's media in their browser, by choosing, dropping or pasting them, without signing in. Made for assistants in chat clients such as claude.ai and ChatGPT, which can see an attached image but can't hand its bytes to a tool, so grav-mcp can now say "drop the image here" instead of trying to write it out as base64. Uploads run as the account that created the link, through the same checks as an Admin2 upload (`api.media.write`, the page's own media rules, the dangerous extension list, SVG sanitizing), and a scoped API key's scopes still cap them. A link takes images, video, audio and PDF only, up to 10 files, expires after 15 minutes (`upload_links.ttl`), is stored only as a hash, and stops working as soon as its account is disabled or signed out everywhere or the API key that made it is revoked
+
 # v1.1.36
 ## 12/09/2026
 

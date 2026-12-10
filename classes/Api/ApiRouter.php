@@ -44,6 +44,7 @@ use Grav\Plugin\Api\Controllers\TranslationsEditorController;
 use Grav\Plugin\Api\Controllers\UsersController;
 use Grav\Plugin\Api\Controllers\GroupsController;
 use Grav\Plugin\Api\Controllers\InvitationsController;
+use Grav\Plugin\Api\Controllers\UploadLinksController;
 use Grav\Plugin\Api\Controllers\AccountsConfigController;
 use Grav\Plugin\Api\Controllers\WebhookController;
 use Grav\Plugin\Api\Controllers\DemoController;
@@ -191,6 +192,10 @@ class ApiRouter extends ProcessorBase
                 // same-origin scripts (see GpmController::moduleScript). Reads
                 // only; the same files are public on disk.
                 'GET ' . $apiBase . '/admin-next/modules/',
+                // Upload links: the token in the path is the credential
+                // (UploadLinksController). Creating one, POST /upload-links
+                // with no trailing segment, is not covered and needs auth.
+                $apiBase . '/upload-links/',
             ];
             $publicExact = [
                 $apiBase . '/ping',
@@ -878,6 +883,12 @@ class ApiRouter extends ProcessorBase
         // Read-only browse for blueprint `folder:` fields (filepicker, mediapicker, …)
         // — any Grav stream, `self@:` token, or relative path under user/.
         $r->addRoute('GET', '/blueprint-files', [BlueprintFilesController::class, 'list']);
+
+        // Upload links: a short-lived URL where a person adds files to a page's
+        // media, for assistants that can't pass an attachment's bytes to a tool.
+        $r->addRoute('POST', '/upload-links', [UploadLinksController::class, 'create']);
+        $r->addRoute('GET', '/upload-links/{token}', [UploadLinksController::class, 'page']);
+        $r->addRoute('POST', '/upload-links/{token}', [UploadLinksController::class, 'upload']);
 
         // Site-level media
         $r->addRoute('GET', '/media', [MediaController::class, 'siteMedia']);

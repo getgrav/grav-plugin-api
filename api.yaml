@@ -211,6 +211,10 @@ invitations:
   # Default lifetime of a user invite link, in seconds (default 7 days).
   expiration: 604800
 
+upload_links:
+  # Minutes an upload link (POST /upload-links) stays usable.
+  ttl: 15
+
 popularity:
   enabled: true
   # Skip page views from logged-in admins so your own testing/demo visits

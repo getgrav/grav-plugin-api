@@ -22,6 +22,9 @@ class ApiKeyAuthenticator implements AuthenticatorInterface
      */
     private ?array $authenticatedScopes = null;
 
+    /** Id of the key that last authenticated successfully, request-local like the scopes. */
+    private ?string $authenticatedKeyId = null;
+
     public function __construct(
         protected readonly Grav $grav,
     ) {}
@@ -35,6 +38,16 @@ class ApiKeyAuthenticator implements AuthenticatorInterface
     public function getAuthenticatedScopes(): array
     {
         return $this->authenticatedScopes ?? [];
+    }
+
+    /**
+     * Id of the key recorded by the most recent successful authenticate()
+     * call. Anything the key hands out that outlives the request (an upload
+     * link) keeps it, so revoking the key revokes that too.
+     */
+    public function getAuthenticatedKeyId(): ?string
+    {
+        return $this->authenticatedKeyId;
     }
 
     public function authenticate(ServerRequestInterface $request): ?UserInterface
@@ -105,6 +118,7 @@ class ApiKeyAuthenticator implements AuthenticatorInterface
         $this->authenticatedScopes = isset($keyData['scopes']) && is_array($keyData['scopes'])
             ? $keyData['scopes']
             : [];
+        $this->authenticatedKeyId = $keyId;
 
         return $user;
     }

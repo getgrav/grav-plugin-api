@@ -118,7 +118,9 @@ class AuthMiddleware
         $scopes = [];
         if ($authenticator instanceof ApiKeyAuthenticator) {
             $scopes = $authenticator->getAuthenticatedScopes();
-            $request = $request->withAttribute('api_key_scopes', $scopes);
+            $request = $request
+                ->withAttribute('api_key_scopes', $scopes)
+                ->withAttribute('api_key_id', $authenticator->getAuthenticatedKeyId());
         }
 
         if ($scopes === []) {
