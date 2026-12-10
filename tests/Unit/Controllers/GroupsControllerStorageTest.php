@@ -11,6 +11,7 @@ use Grav\Framework\Flex\FlexRestrictException;
 use Grav\Common\User\Interfaces\UserGroupInterface;
 use Grav\Plugin\Api\Controllers\GroupsController;
 use Grav\Plugin\Api\Exceptions\ConflictException;
+use Grav\Plugin\Api\Exceptions\ForbiddenException;
 use Grav\Plugin\Api\Exceptions\NotFoundException;
 use Grav\Plugin\Api\Tests\Unit\TestHelper;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -174,6 +175,53 @@ class GroupsControllerStorageTest extends TestCase
         }
     }
 
+    #[Test]
+    public function a_group_delete_that_writes_to_other_directories_needs_a_full_super_admin(): void
+    {
+        $file = $this->tmp . '/user/config/groups.yaml';
+        $before = (string) file_get_contents($file);
+        $group = $this->flexGroup(static function (): void {});
+
+        // admin.super passes the groups gate, but the plan also clears a site relation in `projects`.
+        $controller = $this->controller(['groups' => []], $group, ['projects']);
+        try {
+            $controller->delete($this->request('DELETE', 'editors', ['admin' => ['super' => true], 'api' => ['access' => true]]));
+            self::fail('Expected a 403');
+        } catch (ForbiddenException $e) {
+            self::assertStringContainsString('projects', $e->getMessage());
+        }
+        self::assertSame(0, $group->deletes);
+        self::assertSame($before, (string) file_get_contents($file));
+
+        // A full super admin, but through a key scoped to admin.super only (enough for groups): still not.
+        $controller = $this->controller(['groups' => []], $group, ['projects']);
+        $this->expectForbidden(fn () => $controller->delete($this->request('DELETE', 'editors', scopes: ['admin.super'])));
+        self::assertSame(0, $group->deletes);
+        $controller = $this->controller(['groups' => []], $group, []);
+        self::assertSame(204, $controller->delete($this->request('DELETE', 'editors', scopes: ['admin.super']))->getStatusCode());
+        $group->deletes = 0;
+
+        // A full super admin may.
+        $controller = $this->controller(['groups' => []], $group, ['projects']);
+        self::assertSame(204, $controller->delete($this->request('DELETE', 'editors'))->getStatusCode());
+        self::assertSame(1, $group->deletes);
+
+        // A plan that only takes the group off its members runs for admin.super as before.
+        $controller = $this->controller(['groups' => []], $group, []);
+        self::assertSame(204, $controller->delete($this->request('DELETE', 'editors', ['admin' => ['super' => true], 'api' => ['access' => true]]))->getStatusCode());
+        self::assertSame(2, $group->deletes);
+    }
+
+    private function expectForbidden(callable $call): void
+    {
+        try {
+            $call();
+            self::fail('Expected a 403');
+        } catch (ForbiddenException $e) {
+            self::assertSame(403, $e->getStatusCode());
+        }
+    }
+
     /**
      * A Flex group object: authorize() and a delete() that runs $onDelete.
      */
@@ -207,8 +255,9 @@ class GroupsControllerStorageTest extends TestCase
 
     /**
      * @param array<string, mixed> $config
+     * @param list<string>|null $touches Directories besides the accounts the group's delete plan writes to.
      */
-    private function controller(array $config, ?UserGroupInterface $flexGroup = null): GroupsController
+    private function controller(array $config, ?UserGroupInterface $flexGroup = null, ?array $touches = null): GroupsController
     {
         Grav::resetInstance();
         $grav = Grav::instance();
@@ -243,14 +292,38 @@ class GroupsControllerStorageTest extends TestCase
             };
         }
 
+        if ($touches !== null) {
+            return new class ($grav, new Config($config), $touches) extends GroupsController {
+                /** @param list<string> $touches */
+                public function __construct(Grav $grav, Config $config, private readonly array $touches)
+                {
+                    parent::__construct($grav, $config);
+                }
+
+                protected function groupDeleteTouches(object $group): array
+                {
+                    return $this->touches;
+                }
+            };
+        }
+
         return new GroupsController($grav, new Config($config));
     }
 
-    private function request(string $method, string $name): \Psr\Http\Message\ServerRequestInterface
+    /**
+     * @param array<string, mixed> $access
+     * @param list<string>|null $scopes
+     */
+    private function request(string $method, string $name, array $access = ['api' => ['super' => true]], ?array $scopes = null): \Psr\Http\Message\ServerRequestInterface
     {
-        return TestHelper::createMockRequest($method, '/groups/' . $name, attributes: [
-            'api_user' => TestHelper::createMockUser('root', ['access' => ['api' => ['super' => true]]]),
+        $attributes = [
+            'api_user' => TestHelper::createMockUser('root', ['access' => $access]),
             'route_params' => ['name' => $name],
-        ]);
+        ];
+        if ($scopes !== null) {
+            $attributes['api_key_scopes'] = $scopes;
+        }
+
+        return TestHelper::createMockRequest($method, '/groups/' . $name, attributes: $attributes);
     }
 }

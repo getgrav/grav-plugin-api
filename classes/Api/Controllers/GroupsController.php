@@ -7,8 +7,11 @@ namespace Grav\Plugin\Api\Controllers;
 use Grav\Common\Grav;
 use Grav\Common\User\Interfaces\UserGroupInterface;
 use Grav\Common\Yaml;
+use Grav\Framework\Flex\FlexDeletePlan;
 use Grav\Framework\Flex\FlexDirectory;
+use Grav\Framework\Flex\Interfaces\FlexObjectInterface;
 use Grav\Plugin\Api\Exceptions\ConflictException;
+use Grav\Plugin\Api\Exceptions\ForbiddenException;
 use Grav\Plugin\Api\Exceptions\NotFoundException;
 use Grav\Plugin\Api\Exceptions\ValidationException;
 use Grav\Plugin\Api\FlexBackend;
@@ -221,6 +224,21 @@ class GroupsController extends AbstractApiController
         $flex = isset($this->grav['flex']) ? $this->grav['flex'] : null;
         $group = is_object($flex) && method_exists($flex, 'getObject') ? $flex->getObject((string) $name, 'user-groups') : null;
         if ($group instanceof UserGroupInterface && method_exists($group, 'delete')) {
+            // The plan may also write to other directories (a site relation to user-groups with `nullify` or
+            // `cascade`): those writes skip their own permissions here, so they take a full super admin (`api.super`,
+            // and a key scoped for it).
+            $others = $this->groupDeleteTouches($group);
+            if ($others !== []) {
+                try {
+                    $this->requirePermission($request, 'api.super');
+                } catch (ForbiddenException $e) {
+                    throw new ForbiddenException(sprintf(
+                        "Deleting group '%s' also changes %s, which needs a super admin.",
+                        $name,
+                        implode(', ', $others),
+                    ));
+                }
+            }
             $group->delete();
             $this->config->set('groups', $this->loadGroupsArray());
             $this->grav['cache']->clearCache('standard');
@@ -233,6 +251,38 @@ class GroupsController extends AbstractApiController
         return ApiResponse::noContent(
             $this->invalidationHeaders(['groups:delete:' . $name, 'groups:list']),
         );
+    }
+
+    /**
+     * Directories besides the accounts that deleting a group writes to through relations (`on_delete: nullify` or
+     * `cascade` on a field pointing at user-groups), from core's delete plan, before anything is written. The group
+     * itself and its members' `groups` field are what every group delete changes, so they are left out. A core
+     * whose plan can't list its writes counts as touching other directories.
+     *
+     * @return list<string>
+     */
+    protected function groupDeleteTouches(object $group): array
+    {
+        if (!$group instanceof FlexObjectInterface || !class_exists(FlexDeletePlan::class)) {
+            return [];
+        }
+        if (!method_exists(FlexDeletePlan::class, 'getNullifies') || !method_exists(FlexDeletePlan::class, 'getDeletes')) {
+            return ['other directories'];
+        }
+
+        $plan = FlexDeletePlan::create($group);
+        $types = [];
+        foreach ($plan->getNullifies() as $entry) {
+            $types[(string) $entry['type']] = true;
+        }
+        foreach ($plan->getDeletes() as $entry) {
+            if ((int) $entry['depth'] > 0) {
+                $types[(string) $entry['type']] = true;
+            }
+        }
+        unset($types['user-accounts']);
+
+        return array_keys($types);
     }
 
     private function loadGroupRow(?string $name): array
