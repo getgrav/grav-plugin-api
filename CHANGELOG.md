@@ -1,3 +1,9 @@
+# v1.1.36
+## 12/09/2026
+
+1. [](#improved)
+    * `POST /system/backup` returns the reason a backup failed, such as "Invalid backup location", instead of a generic server error, and logs it [getgrav/grav#4455](https://github.com/getgrav/grav/issues/4455)
+
 # v1.1.35
 ## 12/08/2026
 
