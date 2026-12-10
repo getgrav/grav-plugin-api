@@ -121,6 +121,32 @@ final class ConfigScopes
     }
 
     /**
+     * Path to the blueprints.yaml of the plugin or theme $scope names, or null
+     * when the scope is not an extension (or ships no blueprint).
+     *
+     * Plugins and themes describe their config in their own blueprints.yaml,
+     * which the `blueprints://` stream does not carry: asking Blueprints for
+     * `plugins/<name>` yields an empty schema, so every caller that needs the
+     * fields of an extension scope has to load this file instead.
+     */
+    public static function extensionBlueprintFile(Grav $grav, string $scope): ?string
+    {
+        $path = match (true) {
+            str_starts_with($scope, 'plugins/') => $grav['locator']->findResource('plugin://' . substr($scope, 8)),
+            str_starts_with($scope, 'themes/') => $grav['locator']->findResource('themes://' . substr($scope, 7)),
+            default => null,
+        };
+
+        if (!is_string($path) || $path === '') {
+            return null;
+        }
+
+        $file = $path . '/blueprints.yaml';
+
+        return is_file($file) ? $file : null;
+    }
+
+    /**
      * The Blueprints key that describes $scope, or null when the scope has no
      * blueprint to load. Shared by every caller that needs the scope's field
      * definitions — form filtering, validation, and the blueprint-aware

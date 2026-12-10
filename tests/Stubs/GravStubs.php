@@ -295,6 +295,11 @@ namespace Grav\Common\Filesystem {
                         : copy($source . '/' . $entry, $target . '/' . $entry);
                 }
             }
+
+            public static function realpath(string $path): string|false
+            {
+                return \realpath($path);
+            }
         }
     }
 }
