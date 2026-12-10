@@ -72,6 +72,19 @@ class ErrorResponse
         return self::json($status, $headers, $body);
     }
 
+    /**
+     * A problem response with fields of its own after status, title and detail (a `code` and what the client
+     * needs to explain it).
+     *
+     * @param array<string,mixed> $fields
+     */
+    public static function problem(int $status, string $title, string $detail, array $fields = []): ResponseInterface
+    {
+        $body = ['status' => $status, 'title' => $title, 'detail' => $detail] + $fields;
+
+        return self::json($status, ['Content-Type' => 'application/problem+json', 'Cache-Control' => 'no-store, max-age=0'], $body);
+    }
+
     public static function fromException(ApiException $e): ResponseInterface
     {
         $body = [

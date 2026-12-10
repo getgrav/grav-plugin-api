@@ -7,8 +7,11 @@ namespace Grav\Plugin\Api\Tests\Unit\Controllers;
 use Grav\Common\Config\Config;
 use Grav\Common\Grav;
 use Grav\Common\Yaml;
+use Grav\Framework\Flex\FlexRestrictException;
+use Grav\Common\User\Interfaces\UserGroupInterface;
 use Grav\Plugin\Api\Controllers\GroupsController;
 use Grav\Plugin\Api\Exceptions\ConflictException;
+use Grav\Plugin\Api\Exceptions\ForbiddenException;
 use Grav\Plugin\Api\Exceptions\NotFoundException;
 use Grav\Plugin\Api\Tests\Unit\TestHelper;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -136,6 +139,114 @@ class GroupsControllerStorageTest extends TestCase
         @unlink($lock);
     }
 
+    #[Test]
+    public function a_delete_goes_through_flex_so_the_group_leaves_its_members(): void
+    {
+        $file = $this->tmp . '/user/config/groups.yaml';
+        // As core: the Flex delete runs the plan (members lose the group), then storage removes the row.
+        $group = $this->flexGroup(static function () use ($file): void {
+            file_put_contents($file, Yaml::dump(['writers' => ['groupname' => 'writers']]));
+        });
+        $controller = $this->controller(['groups' => ['editors' => ['groupname' => 'editors']]], $group);
+
+        $response = $controller->delete($this->request('DELETE', 'editors'));
+
+        self::assertSame(204, $response->getStatusCode());
+        self::assertSame(1, $group->deletes);
+        $config = (new \ReflectionProperty($controller, 'config'))->getValue($controller);
+        self::assertSame(['writers'], array_keys($config->get('groups')));
+    }
+
+    #[Test]
+    public function a_flex_delete_blocked_by_a_relation_leaves_the_file_alone(): void
+    {
+        $file = $this->tmp . '/user/config/groups.yaml';
+        $before = (string) file_get_contents($file);
+        $group = $this->flexGroup(static function (): void {
+            throw new FlexRestrictException("Editors can't be deleted while other items point to it.");
+        });
+        $controller = $this->controller(['groups' => []], $group);
+
+        try {
+            $controller->delete($this->request('DELETE', 'editors'));
+            self::fail('Expected FlexRestrictException');
+        } catch (FlexRestrictException) {
+            self::assertSame($before, (string) file_get_contents($file));
+        }
+    }
+
+    #[Test]
+    public function a_group_delete_that_writes_to_other_directories_needs_a_full_super_admin(): void
+    {
+        $file = $this->tmp . '/user/config/groups.yaml';
+        $before = (string) file_get_contents($file);
+        $group = $this->flexGroup(static function (): void {});
+
+        // admin.super passes the groups gate, but the plan also clears a site relation in `projects`.
+        $controller = $this->controller(['groups' => []], $group, ['projects']);
+        try {
+            $controller->delete($this->request('DELETE', 'editors', ['admin' => ['super' => true], 'api' => ['access' => true]]));
+            self::fail('Expected a 403');
+        } catch (ForbiddenException $e) {
+            self::assertStringContainsString('projects', $e->getMessage());
+        }
+        self::assertSame(0, $group->deletes);
+        self::assertSame($before, (string) file_get_contents($file));
+
+        // A full super admin, but through a key scoped to admin.super only (enough for groups): still not.
+        $controller = $this->controller(['groups' => []], $group, ['projects']);
+        $this->expectForbidden(fn () => $controller->delete($this->request('DELETE', 'editors', scopes: ['admin.super'])));
+        self::assertSame(0, $group->deletes);
+        $controller = $this->controller(['groups' => []], $group, []);
+        self::assertSame(204, $controller->delete($this->request('DELETE', 'editors', scopes: ['admin.super']))->getStatusCode());
+        $group->deletes = 0;
+
+        // A full super admin may.
+        $controller = $this->controller(['groups' => []], $group, ['projects']);
+        self::assertSame(204, $controller->delete($this->request('DELETE', 'editors'))->getStatusCode());
+        self::assertSame(1, $group->deletes);
+
+        // A plan that only takes the group off its members runs for admin.super as before.
+        $controller = $this->controller(['groups' => []], $group, []);
+        self::assertSame(204, $controller->delete($this->request('DELETE', 'editors', ['admin' => ['super' => true], 'api' => ['access' => true]]))->getStatusCode());
+        self::assertSame(2, $group->deletes);
+    }
+
+    private function expectForbidden(callable $call): void
+    {
+        try {
+            $call();
+            self::fail('Expected a 403');
+        } catch (ForbiddenException $e) {
+            self::assertSame(403, $e->getStatusCode());
+        }
+    }
+
+    /**
+     * A Flex group object: authorize() and a delete() that runs $onDelete.
+     */
+    private function flexGroup(\Closure $onDelete): UserGroupInterface
+    {
+        return new class ($onDelete) implements UserGroupInterface {
+            public int $deletes = 0;
+
+            public function __construct(private readonly \Closure $onDelete) {}
+
+            public function authorize(string $action, ?string $scope = null): ?bool
+            {
+                return null;
+            }
+
+            public function delete(): static
+            {
+                $this->deletes++;
+                ($this->onDelete)();
+
+                return $this;
+            }
+        };
+    }
+
     private function saveRow(GroupsController $controller, string $name, ?array $entry, bool $create = false): void
     {
         $method = new \ReflectionMethod($controller, 'saveGroupRow');
@@ -144,8 +255,9 @@ class GroupsControllerStorageTest extends TestCase
 
     /**
      * @param array<string, mixed> $config
+     * @param list<string>|null $touches Directories besides the accounts the group's delete plan writes to.
      */
-    private function controller(array $config): GroupsController
+    private function controller(array $config, ?UserGroupInterface $flexGroup = null, ?array $touches = null): GroupsController
     {
         Grav::resetInstance();
         $grav = Grav::instance();
@@ -169,14 +281,49 @@ class GroupsControllerStorageTest extends TestCase
             }
         };
 
+        if ($flexGroup !== null) {
+            $grav['flex'] = new class ($flexGroup) {
+                public function __construct(private readonly UserGroupInterface $group) {}
+
+                public function getObject(string $key, ?string $type = null): ?UserGroupInterface
+                {
+                    return $type === 'user-groups' && $key === 'editors' ? $this->group : null;
+                }
+            };
+        }
+
+        if ($touches !== null) {
+            return new class ($grav, new Config($config), $touches) extends GroupsController {
+                /** @param list<string> $touches */
+                public function __construct(Grav $grav, Config $config, private readonly array $touches)
+                {
+                    parent::__construct($grav, $config);
+                }
+
+                protected function groupDeleteTouches(object $group): array
+                {
+                    return $this->touches;
+                }
+            };
+        }
+
         return new GroupsController($grav, new Config($config));
     }
 
-    private function request(string $method, string $name): \Psr\Http\Message\ServerRequestInterface
+    /**
+     * @param array<string, mixed> $access
+     * @param list<string>|null $scopes
+     */
+    private function request(string $method, string $name, array $access = ['api' => ['super' => true]], ?array $scopes = null): \Psr\Http\Message\ServerRequestInterface
     {
-        return TestHelper::createMockRequest($method, '/groups/' . $name, attributes: [
-            'api_user' => TestHelper::createMockUser('root', ['access' => ['api' => ['super' => true]]]),
+        $attributes = [
+            'api_user' => TestHelper::createMockUser('root', ['access' => $access]),
             'route_params' => ['name' => $name],
-        ]);
+        ];
+        if ($scopes !== null) {
+            $attributes['api_key_scopes'] = $scopes;
+        }
+
+        return TestHelper::createMockRequest($method, '/groups/' . $name, attributes: $attributes);
     }
 }

@@ -3,7 +3,11 @@
 
 1. [](#new)
     * Upload links: `POST /upload-links` returns a short-lived URL where a person adds files to a page's media in their browser, by choosing, dropping or pasting them, without signing in. Made for assistants in chat clients such as claude.ai and ChatGPT, which can see an attached image but can't hand its bytes to a tool, so grav-mcp can now say "drop the image here" instead of trying to write it out as base64. Uploads run as the account that created the link, through the same checks as an Admin2 upload (`api.media.write`, the page's own media rules, the dangerous extension list, SVG sanitizing), and a scoped API key's scopes still cap them. A link takes images, video, audio and PDF only, up to 10 files, expires after 15 minutes (`upload_links.ttl`), is stored only as a hash, and stops working as soon as its account is disabled or signed out everywhere or the API key that made it is revoked
-2. [](#bugfix)
+    * Blueprint fields of `type: relation` keep their `to` (the Flex directory they point at), so Admin2's relation picker knows which list to load
+2. [](#improved)
+    * Deleting a group goes through Flex, so it also removes the group from its members' accounts, and recreating the name later gives no one its old access back. A group delete that would also change items in other directories (a site relation to groups) needs `api.super`
+    * A Flex delete that relations block (Flex Objects 2.0 `on_delete`) answers 409 with code `flex_restricted` and how many items still point at the object, or `flex_delete_too_large` with the number of writes it needed, instead of a server error
+3. [](#bugfix)
     * Folders with no markdown file are listed in Pages again on sites that don't use Flex for pages, and opening one no longer fails [admin2#239](https://github.com/getgrav/grav-plugin-admin2/issues/239)
 
 # v1.1.36

@@ -381,6 +381,8 @@ class ApiRouter extends ProcessorBase
         } catch (Throwable $e) {
             if ($e instanceof \RuntimeException && $e->getMessage() === "Encoding YAML failed: '<<' cannot be used as a key") {
                 $response = ErrorResponse::create(422, 'Unprocessable Entity', "'<<' cannot be used as a YAML key.");
+            } elseif ($e instanceof \Grav\Framework\Flex\FlexRestrictException) {
+                $response = $this->flexRestrictResponse($e);
             } elseif ($e instanceof \RuntimeException && $e->getCode() === 409) {
                 $response = ErrorResponse::create(409, 'Conflict', 'The saved record has changed. Reload it before saving again.');
             } else {
@@ -409,6 +411,35 @@ class ApiRouter extends ProcessorBase
         $this->stopTimer();
 
         return $response;
+    }
+
+    /**
+     * A Flex delete core refused because of relations (`on_delete`), from any controller (users, groups, plugins):
+     * the 409 the flex-objects API sends, with counts only. This handler doesn't know what the caller may list, so it
+     * never names the objects that point at the deleted one.
+     */
+    protected function flexRestrictResponse(\Grav\Framework\Flex\FlexRestrictException $e): ResponseInterface
+    {
+        if ($e->getReason() === $e::TOO_LARGE) {
+            return ErrorResponse::problem(409, 'Conflict', $e->getMessage(), ['code' => 'flex_delete_too_large', 'writes' => $e->getWrites()]);
+        }
+
+        $flex = $this->container['flex'] ?? null;
+        $blockers = [];
+        foreach ($e->getBlockers() as $entry) {
+            $relation = $entry['relation'];
+            $directory = is_object($flex) && method_exists($flex, 'getDirectory') ? $flex->getDirectory($relation->sourceType) : null;
+            $blockers[] = [
+                'relation' => $relation->inverse ?? $relation->name,
+                'type' => $relation->sourceType,
+                'field' => $relation->field,
+                'title' => $directory ? $directory->getTitle() : $relation->sourceType,
+                'count' => $entry['count'],
+                'items' => [],
+            ];
+        }
+
+        return ErrorResponse::problem(409, 'Conflict', $e->getMessage(), ['code' => 'flex_restricted', 'blockers' => $blockers]);
     }
 
     /**
