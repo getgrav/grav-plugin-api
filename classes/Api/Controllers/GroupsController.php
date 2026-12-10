@@ -215,7 +215,18 @@ class GroupsController extends AbstractApiController
             throw new NotFoundException("Group '{$name}' not found.");
         }
 
-        $this->saveGroupRow((string) $name, null);
+        // Through Flex when it has the group: its delete plan also removes the group from its members
+        // (`on_delete: nullify` on the account groups field), so recreating the name later gives no one access
+        // back. A relation that blocks it is a 409 from the router.
+        $flex = isset($this->grav['flex']) ? $this->grav['flex'] : null;
+        $group = is_object($flex) && method_exists($flex, 'getObject') ? $flex->getObject((string) $name, 'user-groups') : null;
+        if ($group instanceof UserGroupInterface && method_exists($group, 'delete')) {
+            $group->delete();
+            $this->config->set('groups', $this->loadGroupsArray());
+            $this->grav['cache']->clearCache('standard');
+        } else {
+            $this->saveGroupRow((string) $name, null);
+        }
 
         $this->fireEvent('onApiGroupDeleted', ['groupname' => $name]);
 

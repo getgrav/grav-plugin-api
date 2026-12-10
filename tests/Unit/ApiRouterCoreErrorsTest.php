@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Grav\Plugin\Api\Tests\Unit;
 
 use Grav\Common\Config\Config;
+use Grav\Framework\Flex\FlexRelation;
+use Grav\Framework\Flex\FlexRestrictException;
 use Grav\Plugin\Api\ApiRouter;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -29,19 +31,57 @@ final class ApiRouterCoreErrorsTest extends TestCase
         self::assertSame('https://example.com', $response->getHeaderLine('Access-Control-Allow-Origin'));
     }
 
+    public function testAFlexDeleteBlockedByRelationsIsTheFlexConflictWithCountsOnly(): void
+    {
+        $relation = new FlexRelation('author', 'books', 'author', 'authors', false, 'restrict', 'books');
+        $flex = new class {
+            public function getDirectory(string $type): ?object
+            {
+                return $type === 'books' ? new class { public function getTitle(): string { return 'Books'; } } : null;
+            }
+        };
+        $response = $this->responseFor(
+            new FlexRestrictException("Tolkien can't be deleted while other items point to it.", [['relation' => $relation, 'keys' => ['hobbit', 'lotr'], 'count' => 2]]),
+            ['flex' => $flex],
+        );
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame('application/problem+json', $response->getHeaderLine('Content-Type'));
+        self::assertSame('https://example.com', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        self::assertSame([
+            'status' => 409,
+            'title' => 'Conflict',
+            'detail' => "Tolkien can't be deleted while other items point to it.",
+            'code' => 'flex_restricted',
+            'blockers' => [['relation' => 'books', 'type' => 'books', 'field' => 'author', 'title' => 'Books', 'count' => 2, 'items' => []]],
+        ], json_decode((string) $response->getBody(), true));
+    }
+
+    public function testATooLargeFlexDeleteIsAConflictWithTheWriteCount(): void
+    {
+        $response = $this->responseFor(new FlexRestrictException('Too many.', [], FlexRestrictException::TOO_LARGE, 612));
+        $body = json_decode((string) $response->getBody(), true);
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame(['flex_delete_too_large', 612], [$body['code'], $body['writes']]);
+    }
+
     public function testOtherRuntimeErrorsRemainServerErrors(): void
     {
         self::assertSame(500, $this->responseFor(new \RuntimeException('Storage unavailable'))->getStatusCode());
     }
 
-    private function responseFor(\Throwable $error): ResponseInterface
+    /**
+     * @param array<string, mixed> $services
+     */
+    private function responseFor(\Throwable $error, array $services = []): ResponseInterface
     {
         $config = new Config(['plugins' => ['api' => ['cors' => ['origins' => ['https://example.com']]]]]);
         $log = new class {
             public function error(...$args): void {}
             public function debug(...$args): void {}
         };
-        $grav = TestHelper::createMockGrav(['config' => $config, 'log' => $log]);
+        $grav = TestHelper::createMockGrav(['config' => $config, 'log' => $log] + $services);
         $router = new class ($grav, $config) extends ApiRouter {
             public \Throwable $error;
             protected function startTimer($id = null, $title = null): void {}

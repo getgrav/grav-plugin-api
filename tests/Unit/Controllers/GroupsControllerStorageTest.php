@@ -7,6 +7,8 @@ namespace Grav\Plugin\Api\Tests\Unit\Controllers;
 use Grav\Common\Config\Config;
 use Grav\Common\Grav;
 use Grav\Common\Yaml;
+use Grav\Framework\Flex\FlexRestrictException;
+use Grav\Common\User\Interfaces\UserGroupInterface;
 use Grav\Plugin\Api\Controllers\GroupsController;
 use Grav\Plugin\Api\Exceptions\ConflictException;
 use Grav\Plugin\Api\Exceptions\NotFoundException;
@@ -136,6 +138,67 @@ class GroupsControllerStorageTest extends TestCase
         @unlink($lock);
     }
 
+    #[Test]
+    public function a_delete_goes_through_flex_so_the_group_leaves_its_members(): void
+    {
+        $file = $this->tmp . '/user/config/groups.yaml';
+        // As core: the Flex delete runs the plan (members lose the group), then storage removes the row.
+        $group = $this->flexGroup(static function () use ($file): void {
+            file_put_contents($file, Yaml::dump(['writers' => ['groupname' => 'writers']]));
+        });
+        $controller = $this->controller(['groups' => ['editors' => ['groupname' => 'editors']]], $group);
+
+        $response = $controller->delete($this->request('DELETE', 'editors'));
+
+        self::assertSame(204, $response->getStatusCode());
+        self::assertSame(1, $group->deletes);
+        $config = (new \ReflectionProperty($controller, 'config'))->getValue($controller);
+        self::assertSame(['writers'], array_keys($config->get('groups')));
+    }
+
+    #[Test]
+    public function a_flex_delete_blocked_by_a_relation_leaves_the_file_alone(): void
+    {
+        $file = $this->tmp . '/user/config/groups.yaml';
+        $before = (string) file_get_contents($file);
+        $group = $this->flexGroup(static function (): void {
+            throw new FlexRestrictException("Editors can't be deleted while other items point to it.");
+        });
+        $controller = $this->controller(['groups' => []], $group);
+
+        try {
+            $controller->delete($this->request('DELETE', 'editors'));
+            self::fail('Expected FlexRestrictException');
+        } catch (FlexRestrictException) {
+            self::assertSame($before, (string) file_get_contents($file));
+        }
+    }
+
+    /**
+     * A Flex group object: authorize() and a delete() that runs $onDelete.
+     */
+    private function flexGroup(\Closure $onDelete): UserGroupInterface
+    {
+        return new class ($onDelete) implements UserGroupInterface {
+            public int $deletes = 0;
+
+            public function __construct(private readonly \Closure $onDelete) {}
+
+            public function authorize(string $action, ?string $scope = null): ?bool
+            {
+                return null;
+            }
+
+            public function delete(): static
+            {
+                $this->deletes++;
+                ($this->onDelete)();
+
+                return $this;
+            }
+        };
+    }
+
     private function saveRow(GroupsController $controller, string $name, ?array $entry, bool $create = false): void
     {
         $method = new \ReflectionMethod($controller, 'saveGroupRow');
@@ -145,7 +208,7 @@ class GroupsControllerStorageTest extends TestCase
     /**
      * @param array<string, mixed> $config
      */
-    private function controller(array $config): GroupsController
+    private function controller(array $config, ?UserGroupInterface $flexGroup = null): GroupsController
     {
         Grav::resetInstance();
         $grav = Grav::instance();
@@ -168,6 +231,17 @@ class GroupsControllerStorageTest extends TestCase
                 return [];
             }
         };
+
+        if ($flexGroup !== null) {
+            $grav['flex'] = new class ($flexGroup) {
+                public function __construct(private readonly UserGroupInterface $group) {}
+
+                public function getObject(string $key, ?string $type = null): ?UserGroupInterface
+                {
+                    return $type === 'user-groups' && $key === 'editors' ? $this->group : null;
+                }
+            };
+        }
 
         return new GroupsController($grav, new Config($config));
     }

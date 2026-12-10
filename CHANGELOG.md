@@ -1,3 +1,12 @@
+# v1.1.37
+## 12/10/2026
+
+1. [](#new)
+    * Blueprint fields of `type: relation` keep their `to` (the Flex directory they point at), so Admin2's relation picker knows which list to load
+2. [](#improved)
+    * Deleting a group goes through Flex, so it also removes the group from its members' accounts, and recreating the name later gives no one its old access back
+    * A Flex delete that relations block (Flex Objects 2.0 `on_delete`) answers 409 with code `flex_restricted` and how many items still point at the object, or `flex_delete_too_large` with the number of writes it needed, instead of a server error
+
 # v1.1.36
 ## 12/09/2026
 

@@ -1445,6 +1445,8 @@ class BlueprintController extends AbstractApiController
                 'sources',
                 // colorpicker — opt out of the alpha slider with `alpha: false`.
                 'alpha',
+                // relation — the Flex directory the field points at (Flex Objects 2.0).
+                'to',
             ];
 
             foreach ($props as $prop) {
