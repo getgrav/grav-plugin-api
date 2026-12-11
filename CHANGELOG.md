@@ -1,3 +1,9 @@
+# v1.1.39
+## 12/11/2026
+
+1. [](#bugfix)
+    * A temporary folder that can't be removed after a package install or Grav upgrade (for example on a VirtualBox shared folder) is logged instead of failing a request that already succeeded [grav#4457](https://github.com/getgrav/grav/issues/4457)
+
 # v1.1.38
 ## 12/10/2026
 
