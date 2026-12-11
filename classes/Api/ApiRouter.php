@@ -731,10 +731,30 @@ class ApiRouter extends ProcessorBase
         return $response;
     }
 
+    /**
+     * The route table, compiled once per distinct set of routes.
+     *
+     * The routes are collected on every request (core routes plus whatever
+     * onApiRegisterRoutes adds) and the cache file is named after them, so the
+     * table always matches the code that is running. Installing, enabling,
+     * disabling, removing or upgrading a plugin needs no cache clear.
+     *
+     * Keying on anything read from disk instead (the enabled set, a blueprint's
+     * mtime) can disagree with the code PHP runs: right after a plugin upgrade
+     * the opcache may still serve the old plugin file for a while, the new
+     * blueprint already changes the key, and the old routes get cached under
+     * it for good. The new screens then load (their controllers are new files)
+     * and every new route 404s (flex-objects#247). Only compiling the table is
+     * costly, and that still happens once per route set.
+     */
     protected function createDispatcher(): Dispatcher
     {
+        $routes = new RouteRecorder();
+        $this->registerCoreRoutes($routes);
+        $this->registerPluginRoutes($routes);
+
         $cacheDir = $this->container['locator']->findResource('cache://api', true, true);
-        $cacheFile = $cacheDir . '/route.' . $this->routeCacheFingerprint() . '.cache';
+        $cacheFile = $cacheDir . '/route.' . $routes->fingerprint() . '.cache';
         $cacheDisabled = $this->config->get('system.debugger.enabled', false);
 
         // After a cache clear nothing else may have recreated cache://api yet
@@ -744,67 +764,12 @@ class ApiRouter extends ProcessorBase
             $cacheDisabled = true;
         }
 
-        return cachedDispatcher(function (RouteCollector $r) {
-            $this->registerCoreRoutes($r);
-            $this->registerPluginRoutes($r);
+        return cachedDispatcher(static function (RouteCollector $r) use ($routes): void {
+            $routes->replay($r);
         }, [
             'cacheFile' => $cacheFile,
             'cacheDisabled' => $cacheDisabled,
         ]);
-    }
-
-    /**
-     * Identity of the route table, so installing or enabling a plugin takes
-     * effect without a manual cache clear.
-     *
-     * Plugin routes come from onApiRegisterRoutes, which only fires while the
-     * dispatcher is being BUILT — so once route.cache exists, a newly installed
-     * plugin never gets asked for its routes again. Its sidebar item and page
-     * script still appear (those events fire every request), so the plugin looks
-     * installed and then every call it makes 404s. Nothing in Grav invalidates
-     * this file on plugin install, which made "install a plugin from the admin"
-     * silently half-work until someone ran `bin/grav clear`.
-     *
-     * Keyed on the enabled plugin set and each plugin's blueprint mtime rather
-     * than invalidated by an event: it needs no cooperation from whatever
-     * changed the set, and it is correct for install, enable, disable, removal
-     * and upgrade alike. Stale files stay in cache://api and go with any cache
-     * clear; the set changes rarely enough that they do not accumulate
-     * meaningfully.
-     */
-    protected function routeCacheFingerprint(): string
-    {
-        $locator = $this->container['locator'];
-
-        return self::routeSetFingerprint($this->config, static function (string $slug) use ($locator): int {
-            $file = $locator->findResource("plugins://{$slug}/blueprints.yaml");
-
-            return \is_string($file) ? (int) (@filemtime($file) ?: 0) : 0;
-        });
-    }
-
-    /**
-     * The route table's identity: the enabled plugin set, plus when each
-     * plugin's blueprints.yaml last changed.
-     *
-     * The set alone covers install, enable and disable, but not upgrade: a
-     * plugin whose new version registers a route it did not have before keeps
-     * the old table until someone runs `bin/grav clear`, and every call to the
-     * new route 404s while the admin screen that makes it looks installed. A
-     * version bump always edits blueprints.yaml, so its mtime is the cheapest
-     * honest signal of "this plugin is not the one the table was built from".
-     * A stat per enabled plugin per request is the whole cost.
-     *
-     * @param callable(string): int $blueprintMtime the mtime of a plugin's blueprints.yaml, 0 when it has none
-     */
-    public static function routeSetFingerprint(Config $config, callable $blueprintMtime): string
-    {
-        $parts = [];
-        foreach (self::enabledPluginSlugs($config) as $slug) {
-            $parts[] = $slug . '@' . $blueprintMtime($slug);
-        }
-
-        return substr(hash('sha256', implode(',', $parts)), 0, 16);
     }
 
     /**
