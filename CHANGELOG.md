@@ -1,3 +1,9 @@
+# v1.1.38
+## 12/10/2026
+
+1. [](#improved)
+    * Changelog tidy-up for 1.1.37
+
 # v1.1.37
 ## 12/10/2026
 
@@ -9,7 +15,7 @@
     * A Flex delete that relations block (Flex Objects 2.0 `on_delete`) answers 409 with code `flex_restricted` and how many items still point at the object, or `flex_delete_too_large` with the number of writes it needed, instead of a server error
 3. [](#bugfix)
     * Folders with no markdown file are listed in Pages again on sites that don't use Flex for pages, and opening one no longer fails [admin2#239](https://github.com/getgrav/grav-plugin-admin2/issues/239)
-    * Plugin and theme settings saved through the API are validated against the extension's own blueprint, the same as core settings and the classic admin; values the blueprint rejects, such as a malformed color, are refused. Thanks [@SoronaReports](https://github.com/SoronaReports)
+    * Plugin and theme settings saved through the API are validated against the extension's own blueprint, the same as core settings and the classic admin; values the blueprint rejects, such as a malformed color, are refused
 
 # v1.1.36
 ## 12/09/2026
