@@ -1554,6 +1554,12 @@ class PagesController extends AbstractApiController
         // when it is left out the folder keeps its own name, not the header slug.
         $rawSlug = $body['slug'] ?? self::folderName($page);
         $this->assertSinglePathSegment($rawSlug, 'slug');
+        // An order prefix typed into the name (`01._hero`) belongs to the folder,
+        // the same as on create and copy: it is split off as the order, so the
+        // slug stays `_hero` (still a module) instead of becoming `NN.01._hero`
+        // or, with the prefix kept, a slug no `_` test matches
+        // (getgrav/grav-plugin-admin2#240). An `order` in the body wins.
+        [$slugPrefix, $rawSlug] = self::splitOrderPrefix($rawSlug);
         $newSlug = ltrim($rawSlug, '.');
         if ($newSlug === '') {
             throw new ValidationException('Invalid slug: must not be empty.');
@@ -1573,6 +1579,8 @@ class PagesController extends AbstractApiController
         // body['order'] contract and the fallback agree on shape.
         if (array_key_exists('order', $body)) {
             $newOrder = $body['order'];
+        } elseif ($slugPrefix !== '') {
+            $newOrder = (int) rtrim($slugPrefix, '.');
         } else {
             $currentOrder = $page->order();
             $newOrder = ($currentOrder === false || $currentOrder === '' || $currentOrder === null)
