@@ -127,7 +127,7 @@ class GpmService
                 $options['destination'],
                 ['install_path' => $package->install_path, 'theme' => $options['theme']]
             );
-            Folder::delete(dirname($local));
+            static::removeTemp(dirname($local));
 
             $errorCode = Installer::lastErrorCode();
             if ($errorCode) {
@@ -249,24 +249,24 @@ class GpmService
         $extracted = Installer::unZip($zip, $tmpSource);
 
         if (!$extracted) {
-            Folder::delete($tmpSource);
-            Folder::delete($tmpZip);
+            static::removeTemp($tmpSource);
+            static::removeTemp($tmpZip);
             return 'Package extraction failed.';
         }
 
         $type = GravGPM::getPackageType($extracted);
 
         if (!$type) {
-            Folder::delete($tmpSource);
-            Folder::delete($tmpZip);
+            static::removeTemp($tmpSource);
+            static::removeTemp($tmpZip);
             return 'Not a valid Grav package.';
         }
 
         if ($type === 'grav') {
             Installer::isValidDestination(GRAV_ROOT . '/system');
             if (Installer::IS_LINK === Installer::lastErrorCode()) {
-                Folder::delete($tmpSource);
-                Folder::delete($tmpZip);
+                static::removeTemp($tmpSource);
+                static::removeTemp($tmpZip);
                 return 'Cannot overwrite symlinks.';
             }
 
@@ -275,8 +275,8 @@ class GpmService
             $name = GravGPM::getPackageName($extracted);
 
             if (!$name) {
-                Folder::delete($tmpSource);
-                Folder::delete($tmpZip);
+                static::removeTemp($tmpSource);
+                static::removeTemp($tmpZip);
                 return 'Package name could not be determined.';
             }
 
@@ -285,8 +285,8 @@ class GpmService
 
             Installer::isValidDestination(GRAV_ROOT . DS . $installPath);
             if (Installer::lastErrorCode() === Installer::IS_LINK) {
-                Folder::delete($tmpSource);
-                Folder::delete($tmpZip);
+                static::removeTemp($tmpSource);
+                static::removeTemp($tmpZip);
                 return 'Cannot overwrite symlinks.';
             }
 
@@ -298,13 +298,13 @@ class GpmService
             );
         }
 
-        Folder::delete($tmpSource);
+        static::removeTemp($tmpSource);
 
         if (Installer::lastErrorCode()) {
             return Installer::lastErrorMsg();
         }
 
-        Folder::delete($tmpZip);
+        static::removeTemp($tmpZip);
         Cache::clearCache();
 
         return true;
@@ -361,7 +361,7 @@ class GpmService
 
         $errorCode = Installer::lastErrorCode();
 
-        Folder::delete($tmp);
+        static::removeTemp($tmp);
 
         $success = !(is_string($errorCode) || ($errorCode & (Installer::ZIP_OPEN_ERROR | Installer::ZIP_EXTRACT_ERROR)));
 
@@ -536,5 +536,22 @@ class GpmService
         }
 
         return $tmpDir;
+    }
+
+    /**
+     * Delete a temporary folder. One that can't be removed (an open file, or a VirtualBox
+     * shared folder's stale paths) is logged and left, and never fails the install or
+     * upgrade that used it (getgrav/grav#4457).
+     */
+    private static function removeTemp(string $dir): void
+    {
+        try {
+            Folder::delete($dir);
+        } catch (\Throwable $e) {
+            try {
+                Grav::instance()['log']->warning('GPM: could not remove temporary folder: ' . $e->getMessage());
+            } catch (\Throwable) {
+            }
+        }
     }
 }

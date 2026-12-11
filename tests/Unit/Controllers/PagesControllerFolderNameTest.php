@@ -217,6 +217,49 @@ class PagesControllerFolderNameTest extends TestCase
         self::assertSame(['01.sibling', '05.typography'], $this->listing());
     }
 
+    /**
+     * getgrav/grav-plugin-admin2#240: a name typed with its order prefix
+     * (`01._example`) has the prefix split off as the order, so the folder is
+     * `01._example` (slug `_example`, still a module), never `03.01._example`.
+     *
+     * @return iterable<string, array{0: list<string>, 1: string, 2: ?int, 3: array<string, mixed>, 4: list<string>}>
+     */
+    public static function prefixedSlugs(): iterable
+    {
+        yield 'unnumbered module gains the typed prefix' => [['_alpha', '_example'], '_example', null, ['slug' => '01._example'], ['01._example', '_alpha']];
+        yield 'numbered module takes the typed prefix, not its old one' => [['01._alpha', '03._example'], '03._example', 3, ['slug' => '02._example'], ['01._alpha', '02._example']];
+        yield 'an order in the body wins over the typed prefix' => [['_alpha', '_example'], '_example', null, ['slug' => '01._example', 'order' => 4], ['04._example', '_alpha']];
+        yield 'plain page with a typed prefix' => [['blog'], 'blog', null, ['slug' => '07.blog'], ['07.blog']];
+    }
+
+    /**
+     * @param list<string> $folders
+     * @param array<string, mixed> $body
+     * @param list<string> $expected
+     */
+    #[Test]
+    #[\PHPUnit\Framework\Attributes\DataProvider('prefixedSlugs')]
+    public function move_splits_an_order_prefix_typed_into_the_slug(array $folders, string $folder, ?int $order, array $body, array $expected): void
+    {
+        $this->folders($folders);
+        $slug = (string) preg_replace('/^\d+\./', '', $folder);
+        $page = $this->pageAt('/parent/' . $slug, $slug, $this->dir . '/parent/' . $folder, $order);
+        $controller = $this->controller(
+            $this->parentPage($this->dir . '/parent', $folders),
+            null,
+            ['/parent/' . $slug => $page],
+        );
+
+        try {
+            $controller->move($this->request(['parent' => '/parent'] + $body, ['route' => 'parent/' . $slug]));
+        } catch (\Error) {
+            // The mock is found again on its old route and fails serializing;
+            // the folder on disk is what matters here.
+        }
+
+        self::assertSame($expected, $this->listing());
+    }
+
     #[Test]
     public function reorganize_keeps_the_folder_name_not_the_header_slug(): void
     {
