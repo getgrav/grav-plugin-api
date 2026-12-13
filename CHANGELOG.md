@@ -1,5 +1,5 @@
 # v1.1.40
-## 12/11/2026
+## 12/13/2026
 
 1. [](#new)
     * Plugins can tint their own syntax in Admin2's Markdown editor, such as a theme's shortcode tags, by adding highlights to the new `onApiMarkdownEditorDecorations` event (served at `GET /editor/decorations`), and a new `editorFont` preference, with a site default and a per-user override, switches the editor between monospace and a prose font [admin2#243](https://github.com/getgrav/grav-plugin-admin2/issues/243)
