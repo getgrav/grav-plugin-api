@@ -63,7 +63,7 @@ class EditorButtonsController extends AbstractApiController
     /** RegExp flags a pattern may carry. `g` is always added by the editor. */
     private const HIGHLIGHT_FLAGS = ['i', 'm', 's', 'u'];
 
-    private const HIGHLIGHT_ID_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/';
+    private const HIGHLIGHT_ID_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}\z/';
 
     /**
      * GET /editor/toolbar-buttons — Collect markdown editor toolbar buttons
@@ -170,7 +170,7 @@ class EditorButtonsController extends AbstractApiController
             $reason = 'missing pattern';
             return null;
         }
-        if (strlen($pattern) > self::MAX_PATTERN_LENGTH) {
+        if (mb_strlen($pattern, 'UTF-8') > self::MAX_PATTERN_LENGTH) {
             $reason = 'pattern longer than ' . self::MAX_PATTERN_LENGTH . ' characters';
             return null;
         }

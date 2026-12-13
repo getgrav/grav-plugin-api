@@ -89,6 +89,20 @@ class EditorDecorationsControllerTest extends TestCase
     }
 
     #[Test]
+    public function an_id_with_a_trailing_newline_is_dropped(): void
+    {
+        self::assertSame([], $this->collect([['id' => "figure\n", 'pattern' => 'x']]));
+    }
+
+    #[Test]
+    public function the_pattern_limit_counts_characters_not_bytes(): void
+    {
+        $cyrillic = str_repeat('я', EditorButtonsController::MAX_PATTERN_LENGTH);
+        self::assertCount(1, $this->collect([['id' => 'ru', 'pattern' => $cyrillic]]));
+        self::assertSame([], $this->collect([['id' => 'ru', 'pattern' => $cyrillic . 'я']]));
+    }
+
+    #[Test]
     public function the_list_is_capped(): void
     {
         $entries = [];
