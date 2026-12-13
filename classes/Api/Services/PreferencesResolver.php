@@ -38,6 +38,8 @@ class PreferencesResolver
     private const VALID_FONT_SIZE = ['small', 'normal', 'large', 'xlarge'];
     private const VALID_EDITOR_MODE = ['normal', 'expert'];
     private const VALID_EDITOR_KEYMAP = ['default', 'vim'];
+    /** Markdown editor typeface: monospace (the default) or prose, the admin's own sans face at a reading size (admin2#243). */
+    private const VALID_EDITOR_FONT = ['mono', 'prose'];
     private const VALID_LOGO_MODE = ['default', 'text', 'custom'];
     private const LOGO_HEIGHT_MIN = 16;
     private const LOGO_HEIGHT_MAX = 44;
@@ -73,6 +75,7 @@ class PreferencesResolver
             'helpMode' => 'tooltip',
             'editorMode' => 'normal',
             'editorKeymap' => 'default',
+            'editorFont' => 'mono',
             'editorStickyToolbar' => true,
             'editorFixedHeight' => 0,
             'adminLanguage' => 'en',
@@ -547,6 +550,7 @@ class PreferencesResolver
             'helpMode' => is_string($value) && in_array($value, self::VALID_HELP_MODE, true) ? $value : null,
             'editorMode' => is_string($value) && in_array($value, self::VALID_EDITOR_MODE, true) ? $value : null,
             'editorKeymap' => is_string($value) && in_array($value, self::VALID_EDITOR_KEYMAP, true) ? $value : null,
+            'editorFont' => is_string($value) && in_array($value, self::VALID_EDITOR_FONT, true) ? $value : null,
             'editorStickyToolbar', 'autoSaveEnabled', 'autoSaveToolbarUndo', 'collabEnabled' => is_bool($value) ? $value : (is_scalar($value) ? (bool) $value : null),
             // 0 = auto-grow (disabled); any other value is clamped to a sane fixed-height range.
             'editorFixedHeight' => is_numeric($value) ? (((int) $value) <= 0 ? 0 : max(300, min(1200, (int) $value))) : null,
