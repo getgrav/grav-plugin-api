@@ -1140,12 +1140,55 @@ class PagesController extends AbstractApiController
                 continue;
             }
 
-            if (array_key_exists('default', $field) && !$this->isEmptyDefault($field['default'])) {
-                $defaults[$key] = $field['default'];
+            if (!array_key_exists('default', $field)) {
+                continue;
+            }
+
+            $default = self::dateFieldDefault($field);
+            if (!$this->isEmptyDefault($default)) {
+                $defaults[$key] = $default;
             }
         }
 
         return $defaults;
+    }
+
+    /**
+     * A field's `default:`, with a `date` or `datetime` field's string default
+     * turned into an actual date.
+     *
+     * Grav 1.7's datetime field passed its default through Twig's `date`
+     * filter, so `default: ''` (or `now`, `+1 week`) gave a new page the
+     * current time, and a date field without a `default:` stayed empty. Only a
+     * blueprint that asks for a date gets one: a field without a default never
+     * reaches here, and core's own `header.date` is toggleable (admin2#241).
+     *
+     * The date is written the way the field's validation reads it: its
+     * `validate.format`, otherwise `Y-m-d` for `date` (core's typeDate()) and
+     * `Y-m-d H:i` for `datetime` (what admin2's date-time picker writes). A
+     * string strtotime() can't read is kept as written.
+     *
+     * @param array<string, mixed> $field
+     */
+    public static function dateFieldDefault(array $field): mixed
+    {
+        $default = $field['default'] ?? null;
+        $type = $field['type'] ?? null;
+        if (!is_string($default) || ($type !== 'date' && $type !== 'datetime')) {
+            return $default;
+        }
+
+        $time = strtotime(trim($default) === '' ? 'now' : $default);
+        if ($time === false) {
+            return $default;
+        }
+
+        $format = $field['validate']['format'] ?? null;
+        if (!is_string($format) || $format === '') {
+            $format = $type === 'date' ? 'Y-m-d' : 'Y-m-d H:i';
+        }
+
+        return date($format, $time);
     }
 
     /**

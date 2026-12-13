@@ -121,8 +121,8 @@ class ReportsController extends AbstractApiController
     /**
      * Name, size and modification time of every YAML and Markdown file the
      * linter reads outside the pages tree (config, blueprints, the active
-     * theme's blueprints and each environment's config), which the pages
-     * cache id doesn't see. About 1 ms of stat calls on a typical site.
+     * theme's blueprints, each environment's config and the plugin and theme
+     * package files), which the pages cache id doesn't see. About 1 ms of stat calls on a typical site.
      */
     private function lintedFilesFingerprint(): string
     {
@@ -156,6 +156,30 @@ class ReportsController extends AbstractApiController
             foreach ($files as $file) {
                 if (preg_match('/\.(md|yaml)$/i', $file->getFilename())) {
                     hash_update($hash, $file->getPathname() . '|' . $file->getMTime() . '|' . $file->getSize() . "\n");
+                }
+            }
+        }
+
+        // The YAML files of every plugin and theme, which the linter checks too
+        // (YamlLinter::lintPackages()): blueprints.yaml, <name>.yaml, languages.yaml
+        // and languages/*.yaml. Their blueprints/ folders change with a package
+        // update, which changes its blueprints.yaml as well.
+        foreach (['plugins://', 'themes://'] as $stream) {
+            foreach ((array) $locator->findResources($stream) as $folder) {
+                if (!is_string($folder) || !is_dir($folder)) {
+                    continue;
+                }
+                foreach (glob($folder . '/*', GLOB_ONLYDIR) ?: [] as $package) {
+                    $name = basename($package);
+                    $files = array_merge(
+                        [$package . '/blueprints.yaml', $package . '/' . $name . '.yaml', $package . '/languages.yaml'],
+                        glob($package . '/languages/*.yaml') ?: []
+                    );
+                    foreach ($files as $file) {
+                        if (is_file($file)) {
+                            hash_update($hash, $file . '|' . filemtime($file) . '|' . filesize($file) . "\n");
+                        }
+                    }
                 }
             }
         }

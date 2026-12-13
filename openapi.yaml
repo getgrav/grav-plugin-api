@@ -12746,6 +12746,50 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /editor/decorations:
+    get:
+      operationId: getEditorDecorations
+      tags: [UI Extensions]
+      summary: List markdown editor text highlights contributed by plugins
+      description: |
+        Collects text highlights that plugins add to the Admin2 default (CodeMirror) markdown editor through the `onApiMarkdownEditorDecorations` event. The editor tints every match of each highlight's pattern with a CodeMirror mark decoration, for example to show a theme's shortcode tags as tags rather than text.
+
+        Highlights whose `authorize` permission the user lacks are removed, and only the keys listed in the schema are returned (`authorize` is stripped). Entries are validated: `id` must be slug-like and unique, `pattern` a non-empty JavaScript RegExp source of at most 500 characters, `flags` any of `i`, `m`, `s`, `u` (`g` is implied and removed), `token` one of the built-in looks, and `class` is reduced to lowercase letters, digits, `-` and `_`. An entry with neither `token` nor `class` gets `token: tag`. Invalid entries are dropped and logged at debug level, and at most 50 highlights are returned, in event order.
+
+        Requires `api.access`.
+      responses:
+        "200":
+          description: Highlights returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      highlights:
+                        type: array
+                        maxItems: 50
+                        items:
+                          $ref: "#/components/schemas/EditorHighlight"
+              example:
+                data:
+                  highlights:
+                    - id: figure-shortcode
+                      pattern: "\\[/?figure[^\\]]*\\]"
+                      flags: i
+                      token: tag
+                    - id: todo-note
+                      pattern: "\\bTODO\\b"
+                      class: todo-note
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
   # ---------------------------------------------------------------------------
   # floating-widgets
   # ---------------------------------------------------------------------------
@@ -17085,6 +17129,12 @@ components:
           type: string
           nullable: true
           enum: [default, vim]
+        editorFont:
+          type: string
+          nullable: true
+          enum: [mono, prose]
+          description: The Markdown editor's typeface. `mono` (the default) is monospace; `prose` uses the admin's own font at a larger reading size and line length, for sites whose editors write body text rather than code. An unknown value is dropped, so the site default (or `mono`) applies.
+          example: mono
         editorStickyToolbar:
           type: boolean
           nullable: true
@@ -17471,6 +17521,7 @@ components:
           helpMode: tooltip
           editorMode: normal
           editorKeymap: default
+          editorFont: mono
           editorStickyToolbar: true
           editorFixedHeight: 0
           adminLanguage: en
@@ -17706,6 +17757,35 @@ components:
               type: string
               enum: [insert-at-cursor, append, replace]
       additionalProperties: true
+
+    EditorHighlight:
+      type: object
+      description: A markdown editor text highlight contributed by a plugin. Admin2 marks every match of `pattern` with `cm-plugin-token-<token>` (styled for light and dark mode) and/or `cm-plugin-<class>` (styled by the plugin's own CSS).
+      required: [id, pattern]
+      properties:
+        id:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$"
+          example: figure-shortcode
+        pattern:
+          type: string
+          maxLength: 500
+          description: JavaScript RegExp source, without delimiters. Zero-length matches are ignored.
+          example: "\\[/?figure[^\\]]*\\]"
+        flags:
+          type: string
+          description: Any of `i`, `m`, `s`, `u`. The editor always adds `g`.
+          example: i
+        token:
+          type: string
+          enum: [tag, keyword, meta, string, comment, number]
+          description: One of the built-in looks.
+        class:
+          type: string
+          pattern: "^[a-z0-9_-]{1,64}$"
+          description: Extra class suffix; the editor adds `cm-plugin-<class>` to each match.
+          example: figure-tag
+      additionalProperties: false
 
     FloatingWidget:
       type: object

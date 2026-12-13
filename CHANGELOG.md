@@ -1,3 +1,14 @@
+# v1.1.40
+## 12/13/2026
+
+1. [](#new)
+    * Plugins can tint their own syntax in Admin2's Markdown editor, such as a theme's shortcode tags, by adding highlights to the new `onApiMarkdownEditorDecorations` event (served at `GET /editor/decorations`), and a new `editorFont` preference, with a site default and a per-user override, switches the editor between monospace and a prose font [admin2#243](https://github.com/getgrav/grav-plugin-admin2/issues/243)
+2. [](#improved)
+    * Blueprint `file` fields pass their `thumb_size` option to Admin2, which uses it for the size of the image preview [flex-objects#248](https://github.com/trilbymedia/grav-plugin-flex-objects/issues/248)
+3. [](#bugfix)
+    * The Admin2 dashboard shows a notice to accounts that can open Reports, listing each YAML file (with its line) that Grav 2.2.45+ only loads with the lenient YAML parser, and the Reports page's YAML linter results refresh when a plugin or theme's YAML files change [grav#4460](https://github.com/getgrav/grav/issues/4460)
+    * A new page gets a date only from a `date` or `datetime` field whose blueprint asks for one with a text `default:` (`''` or `now` is the current time, `+1 week` works too), written in the format the field validates: `YYYY-MM-DD` for `date`, `YYYY-MM-DD HH:MM` for `datetime`, or its `validate.format`. Admin2 used to stamp every empty date field, including ones inside a list, as `DD-MM-YYYY HH:MM`, which a `date` field refused [admin2#241](https://github.com/getgrav/grav-plugin-admin2/issues/241)
+
 # v1.1.39
 ## 12/11/2026
 

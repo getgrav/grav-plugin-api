@@ -1423,7 +1423,7 @@ class BlueprintController extends AbstractApiController
                 'rows', 'cols', 'multiple', 'yaml',
                 'markdown', 'prepend', 'append', 'underline',
                 'options', 'selectize', 'value_only', 'create',
-                'destination', 'accept', 'random_name', 'avoid_overwriting', 'filesize', 'limit',
+                'destination', 'accept', 'random_name', 'avoid_overwriting', 'filesize', 'limit', 'thumb_size',
                 'use', 'key', 'controls', 'collapsed',
                 'show_all', 'show_modular', 'show_root', 'show_slug',
                 // pages field — classic's start_route / show_fullpath /

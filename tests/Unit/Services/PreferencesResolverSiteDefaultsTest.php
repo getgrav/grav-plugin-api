@@ -276,6 +276,40 @@ class PreferencesResolverSiteDefaultsTest extends TestCase
     }
 
     #[Test]
+    public function the_editor_font_defaults_to_mono_and_a_user_can_choose_prose_over_the_site_default(): void
+    {
+        $resolver = $this->resolver();
+        $user = TestHelper::createMockUser();
+
+        self::assertSame('mono', $resolver->defaultPreferences()['editorFont']);
+        self::assertSame('mono', $resolver->resolve($user, false)['effective']['editorFont']);
+
+        $resolver->saveSitePreferences(['editorFont' => 'prose']);
+        self::assertSame('prose', $resolver->resolve($user, false)['effective']['editorFont']);
+
+        $resolver->saveUserPreferences($user, ['editorFont' => 'mono']);
+        self::assertSame('mono', $resolver->resolve($user, false)['effective']['editorFont']);
+
+        // null removes the override and the site default applies again.
+        $resolver->saveUserPreferences($user, ['editorFont' => null]);
+        self::assertSame('prose', $resolver->resolve($user, false)['effective']['editorFont']);
+    }
+
+    #[Test]
+    public function an_unknown_editor_font_is_dropped(): void
+    {
+        $resolver = $this->resolver();
+        $user = TestHelper::createMockUser();
+
+        $resolver->saveSitePreferences(['editorFont' => 'serif']);
+        self::assertSame('mono', $resolver->sitePreferences()['editorFont']);
+
+        $resolver->saveUserPreferences($user, ['editorFont' => 'prose']);
+        $resolver->saveUserPreferences($user, ['editorFont' => 'comic-sans']);
+        self::assertSame('prose', $resolver->resolve($user, false)['effective']['editorFont']);
+    }
+
+    #[Test]
     public function branding_urls_follow_the_user_stream(): void
     {
         self::assertSame('/user/media/admin-next/logo.svg', $this->resolver('user')->brandingMediaUrl('logo.svg'));

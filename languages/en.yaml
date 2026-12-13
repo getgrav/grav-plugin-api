@@ -220,3 +220,8 @@ PLUGIN_API:
   CHECKBOX: "Checkbox"
   PAGES: "Pages"
   MEDIA: "Media"
+  # Admin2 dashboard notice for YAML files core only loads with the lenient parser
+  YAML_FALLBACK_NOTICE: "These files fail Grav's strict YAML check, so Grav loads them with the lenient YAML parser for now: %s. Fix them, usually by putting quotes around a value that contains a colon."
+  YAML_FALLBACK_FILE_LINE: "%s line %d"
+  YAML_FALLBACK_MORE: "and %d more"
+  YAML_FALLBACK_OPEN_REPORTS: "Open Reports"

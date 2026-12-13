@@ -1136,6 +1136,8 @@ class ApiRouter extends ProcessorBase
 
         // Markdown editor toolbar buttons (plugins register via onApiMarkdownEditorButtons)
         $r->addRoute('GET', '/editor/toolbar-buttons', [EditorButtonsController::class, 'items']);
+        // Markdown editor text highlights (plugins register via onApiMarkdownEditorDecorations)
+        $r->addRoute('GET', '/editor/decorations', [EditorButtonsController::class, 'decorations']);
 
         // Sidebar
         $r->addRoute('GET', '/sidebar/items', [SidebarController::class, 'items']);

@@ -105,6 +105,12 @@ class DashboardController extends AbstractApiController
             }
         }
 
+        // Files Grav only loads with the lenient YAML parser (Grav 2.2.45+).
+        // Shown to the accounts that can open Reports, where the files are listed too.
+        if ($this->isSuperWithinScope($request) || $this->hasPermissionWithinScope($request, 'api.reports.read')) {
+            $notifications = $this->withYamlFallbackNotice($notifications);
+        }
+
         // Let plugins contribute notifications (grouped by location: `top`,
         // `dashboard`, `feed`). Fired after the remote refresh so plugin notices
         // are merged fresh every request (never cached) yet still flow through
@@ -157,6 +163,62 @@ class DashboardController extends AbstractApiController
             'notifications' => $notifications,
             'last_checked' => $lastChecked ? date('c', $lastChecked) : null,
         ]);
+    }
+
+    /**
+     * Add a `top` notice listing the YAML files that fail the strict YAML check and
+     * only loaded through core's lenient fallback, so the owner knows to fix them.
+     * Its ID changes with the list, so a newly broken file shows it again after it
+     * was dismissed.
+     *
+     * @param array<string, array> $notifications
+     * @return array<string, array>
+     */
+    private function withYamlFallbackNotice(array $notifications): array
+    {
+        $class = \Grav\Common\File\YamlFallback::class;
+        if (!class_exists($class) || !method_exists($class, 'files')) {
+            return $notifications;
+        }
+
+        try {
+            $files = (array) $class::files();
+        } catch (\Throwable) {
+            return $notifications;
+        }
+        if (!$files) {
+            return $notifications;
+        }
+
+        $language = $this->grav['language'];
+        $shown = [];
+        foreach (array_slice($files, 0, 5) as $file) {
+            $name = '`' . str_replace('`', "'", (string) ($file['file'] ?? '')) . '`';
+            $shown[] = !empty($file['line'])
+                ? $language->translate(['PLUGIN_API.YAML_FALLBACK_FILE_LINE', $name, (int) $file['line']])
+                : $name;
+        }
+        if (count($files) > 5) {
+            $shown[] = $language->translate(['PLUGIN_API.YAML_FALLBACK_MORE', count($files) - 5]);
+        }
+
+        $notifications['top'][] = [
+            'id' => 'core-yaml-fallback-' . substr(md5((string) json_encode($files)), 0, 8),
+            'date' => date('c'),
+            'level' => 'warning',
+            'icon' => 'file-warning',
+            'location' => ['top'],
+            'message' => $language->translate(['PLUGIN_API.YAML_FALLBACK_NOTICE', implode(', ', $shown)]),
+            'reappear_after' => '+7 days',
+            'actions' => [
+                [
+                    'label' => $language->translate('PLUGIN_API.YAML_FALLBACK_OPEN_REPORTS'),
+                    'route' => '/tools#reports',
+                ],
+            ],
+        ];
+
+        return $notifications;
     }
 
     /**
