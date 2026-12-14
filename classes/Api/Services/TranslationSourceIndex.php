@@ -8,6 +8,7 @@ use DirectoryIterator;
 use Grav\Common\Grav;
 use Grav\Common\Utils;
 use Grav\Common\Yaml;
+use RocketTheme\Toolbox\Event\Event;
 
 /**
  * Provenance index for translation strings: which source shipped which key, in
@@ -25,6 +26,17 @@ use Grav\Common\Yaml;
  *
  * Each source is also read in the single-file `languages.yaml` form (a
  * multi-language map keyed by code), which older plugins and themes still use.
+ *
+ * ## Contributed strings
+ *
+ * A plugin whose strings don't live in a language file (labels derived from
+ * its own blueprints, say) adds them on `onApiTranslationSources`, see
+ * {@see contributions()}. They join the plugin's own `plugin:<slug>`
+ * provider (created when the plugin ships no language files) and rank exactly
+ * like strings from that plugin's files: `shippedValue()`, `isKnownKey()`,
+ * diff-only overrides and AI translation treat them the same. They never enter
+ * `$grav['languages']`, so at runtime the plugin's own fallback text applies
+ * until the site saves an override.
  *
  * ## Precedence
  *
@@ -76,10 +88,22 @@ final class TranslationSourceIndex
      * The fingerprint only covers the *files*, so without this a code change
      * would keep serving entries built by the previous logic.
      */
-    private const CACHE_VERSION = 2;
+    private const CACHE_VERSION = 3;
+
+    /** Fired once per request to collect strings that don't come from language files. */
+    public const EVENT_SOURCES = 'onApiTranslationSources';
+
+    /** A contributed key: uppercase, dotted, like `FLEX_BOOKS.TITLE`. */
+    private const CONTRIBUTED_KEY = '/^[A-Z][A-Z0-9_]*(?:\.[A-Z0-9_]+)+$/';
+
+    /** A contributed language code: `fr`, `pt-BR`, `zh_Hant`. */
+    private const CONTRIBUTED_LANG = '/^[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*$/';
 
     /** @var \WeakMap<Grav, self>|null */
     private static ?\WeakMap $shared = null;
+
+    /** Stands in for the file name of contributed strings in the file inventory. */
+    private const CONTRIBUTED_FILE = 'contributed:';
 
     /** @var array<string, array<string, array{value: string, owner: string, providers: array<int, string>}>> */
     private array $indexCache = [];
@@ -105,6 +129,17 @@ final class TranslationSourceIndex
 
     /** @var array<string, array<string, string>> stream => slug => absolute path */
     private array $extensionDirs = [];
+
+    /**
+     * What `onApiTranslationSources` listeners handed in, validated but with
+     * the strings not read yet: provider id => fingerprints and string sources.
+     *
+     * @var array<string, array{fingerprints: array<int, string>, strings: array<int, mixed>}>|null
+     */
+    private ?array $contributions = null;
+
+    /** @var array<string, array<string, array<string, string>>>|null provider id => lang => key => value */
+    private ?array $contributedCache = null;
 
     public function __construct(private readonly Grav $grav)
     {
@@ -192,6 +227,13 @@ final class TranslationSourceIndex
             }
         }
 
+        // Contributed strings have no file to stat: each contribution's own
+        // fingerprint stands in for it, so the meta entry, and with it every
+        // per-language fingerprint, changes when the contributor says so.
+        foreach ($this->contributions() as $id => $contribution) {
+            $parts[] = 'contributed:' . $id . '=' . implode(',', $contribution['fingerprints']);
+        }
+
         return $this->metaFingerprint = md5(implode('|', $parts));
     }
 
@@ -231,9 +273,10 @@ final class TranslationSourceIndex
         $cache = $this->grav['cache'];
         $cacheKey = 'api-i18n-meta-' . $this->metaFingerprint();
         $cached = $cache->fetch($cacheKey);
-        if (is_array($cached) && is_array($cached['providers'] ?? null) && is_array($cached['files'] ?? null)) {
+        if (is_array($cached) && is_array($cached['providers'] ?? null) && is_array($cached['files'] ?? null) && is_array($cached['contributed'] ?? null)) {
             $this->providerCache = $cached['providers'];
             $this->fileMapCache = $cached['files'];
+            $this->contributedCache = $cached['contributed'];
 
             return;
         }
@@ -241,7 +284,11 @@ final class TranslationSourceIndex
         $this->providerCache = $this->buildProviders();
         $this->fileMapCache = $this->buildFileMap($this->providerCache);
 
-        $cache->save($cacheKey, ['providers' => $this->providerCache, 'files' => $this->fileMapCache], self::CACHE_TTL);
+        $cache->save($cacheKey, [
+            'providers' => $this->providerCache,
+            'files' => $this->fileMapCache,
+            'contributed' => $this->contributedStrings(),
+        ], self::CACHE_TTL);
     }
 
     /**
@@ -277,6 +324,22 @@ final class TranslationSourceIndex
                 'enabled' => (bool) $config->get("plugins.{$slug}.enabled", false),
                 'path' => $dir,
             ];
+        }
+
+        // A plugin that contributes strings but ships no language file gets
+        // its provider here, so the panel lists it like any other plugin.
+        $pluginDirs = $this->scanExtensionDirs('plugins://');
+        foreach (array_keys($this->contributedStrings()) as $id) {
+            $slug = substr($id, strlen('plugin:'));
+            if (!isset($providers[$id]) && isset($pluginDirs[$slug])) {
+                $providers[$id] = [
+                    'id' => $id,
+                    'kind' => self::KIND_PLUGIN,
+                    'slug' => $slug,
+                    'enabled' => (bool) $config->get("plugins.{$slug}.enabled", false),
+                    'path' => $pluginDirs[$slug],
+                ];
+            }
         }
 
         $activeTheme = (string) $config->get('system.pages.theme', '');
@@ -415,7 +478,7 @@ final class TranslationSourceIndex
         });
 
         foreach ($sources as $source) {
-            foreach ($this->readFile($source['file'], $source['lang_key']) as $key => $value) {
+            foreach ($this->readSource($source, $lang) as $key => $value) {
                 if (isset($index[$key])) {
                     $index[$key]['value'] = $value;
                     $index[$key]['owner'] = $source['provider'];
@@ -472,13 +535,14 @@ final class TranslationSourceIndex
     {
         $out = [];
         foreach ($this->fileMap()[$lang] ?? [] as $source) {
-            if ($source['provider'] !== $providerId) {
+            if ($source['provider'] !== $providerId || $this->isContributed($source)) {
                 continue;
             }
             $out += $this->readFile($source['file'], $source['lang_key']);
         }
 
-        return $out;
+        // The provider's own files win a key they also define, as in index().
+        return $out + ($this->contributedStrings()[$providerId][$lang] ?? []);
     }
 
     /**
@@ -550,6 +614,8 @@ final class TranslationSourceIndex
         $this->metaFingerprint = null;
         $this->languageFingerprints = [];
         $this->extensionDirs = [];
+        $this->contributions = null;
+        $this->contributedCache = null;
         // A write earlier in this request must be visible to the mtime checks.
         clearstatcache();
     }
@@ -579,7 +645,17 @@ final class TranslationSourceIndex
     {
         $map = [];
 
+        $contributed = $this->contributedStrings();
+
         foreach ($providers as $id => $provider) {
+            // Contributed strings come first, so the provider's own files,
+            // applied after them, win a key both define.
+            foreach ($contributed[$id] ?? [] as $lang => $strings) {
+                if ($strings !== []) {
+                    $map[$lang][] = ['provider' => $id, 'file' => self::CONTRIBUTED_FILE . $id, 'lang_key' => null];
+                }
+            }
+
             $base = $provider['path'];
             // The system and user providers point at the languages folder itself;
             // plugins and themes point at the extension root.
@@ -612,6 +688,130 @@ final class TranslationSourceIndex
         }
 
         return $map;
+    }
+
+    /**
+     * Key => value for one entry of the file inventory: a language file, or
+     * the strings a plugin contributed for that language.
+     *
+     * @param array{provider: string, file: string, lang_key: string|null} $source
+     * @return array<string, string>
+     */
+    private function readSource(array $source, string $lang): array
+    {
+        if ($this->isContributed($source)) {
+            return $this->contributedStrings()[$source['provider']][$lang] ?? [];
+        }
+
+        return $this->readFile($source['file'], $source['lang_key']);
+    }
+
+    /**
+     * @param array{provider: string, file: string, lang_key: string|null} $source
+     */
+    private function isContributed(array $source): bool
+    {
+        return str_starts_with($source['file'], self::CONTRIBUTED_FILE);
+    }
+
+    /**
+     * Strings that plugins add on `onApiTranslationSources`, for providers that
+     * don't (only) ship them in language files.
+     *
+     * A listener appends one entry per provider to the event's `contributions`:
+     *
+     *     $list = $event['contributions'];
+     *     $list[] = [
+     *         'provider' => 'plugin:my-plugin',     // the plugin's own provider id
+     *         'fingerprint' => $fingerprint,        // changes whenever the strings can have changed
+     *         'strings' => ['en' => ['MY_PLUGIN.SOME.KEY' => 'Some text']],
+     *     ];
+     *     $event['contributions'] = $list;
+     *
+     * The event fires on every request that reads the index, so keep the
+     * fingerprint cheap (file mtimes, not file contents). `strings` may be a
+     * callable returning that array: it is called only when the cached index
+     * is stale.
+     *
+     * Entries are checked: the provider has to be `plugin:<slug>` of an
+     * installed plugin, the fingerprint a string, keys uppercase dotted
+     * (`FLEX_BOOKS.TITLE`), values non-empty strings. Anything else is dropped.
+     *
+     * @return array<string, array{fingerprints: array<int, string>, strings: array<int, mixed>}>
+     */
+    public function contributions(): array
+    {
+        if ($this->contributions !== null) {
+            return $this->contributions;
+        }
+
+        $this->contributions = [];
+        try {
+            if (!isset($this->grav['events'])) {
+                return $this->contributions;
+            }
+            $event = new Event(['contributions' => []]);
+            $this->grav['events']->dispatch($event, self::EVENT_SOURCES);
+            $entries = $event['contributions'];
+        } catch (\Throwable) {
+            return $this->contributions;
+        }
+
+        $plugins = $this->scanExtensionDirs('plugins://');
+        foreach (is_array($entries) ? $entries : [] as $entry) {
+            $id = is_array($entry) ? ($entry['provider'] ?? null) : null;
+            $fingerprint = is_array($entry) ? ($entry['fingerprint'] ?? null) : null;
+            $strings = is_array($entry) ? ($entry['strings'] ?? null) : null;
+            if (!is_string($id) || !preg_match('/^plugin:([a-z0-9][a-z0-9_-]*)$/i', $id, $m) || !isset($plugins[$m[1]])) {
+                continue;
+            }
+            if (!is_string($fingerprint) || !(is_array($strings) || is_callable($strings))) {
+                continue;
+            }
+
+            $this->contributions[$id]['fingerprints'][] = $fingerprint;
+            $this->contributions[$id]['strings'][] = $strings;
+        }
+        ksort($this->contributions);
+
+        return $this->contributions;
+    }
+
+    /**
+     * The contributed strings, checked: provider id => lang => key => value.
+     *
+     * @return array<string, array<string, array<string, string>>>
+     */
+    private function contributedStrings(): array
+    {
+        if ($this->contributedCache !== null) {
+            return $this->contributedCache;
+        }
+
+        $out = [];
+        foreach ($this->contributions() as $id => $contribution) {
+            foreach ($contribution['strings'] as $strings) {
+                if (is_callable($strings)) {
+                    try {
+                        $strings = $strings();
+                    } catch (\Throwable) {
+                        continue;
+                    }
+                }
+                foreach (is_array($strings) ? $strings : [] as $lang => $values) {
+                    if (!is_string($lang) || !preg_match(self::CONTRIBUTED_LANG, $lang) || !is_array($values)) {
+                        continue;
+                    }
+                    foreach ($values as $key => $value) {
+                        if (is_string($key) && preg_match(self::CONTRIBUTED_KEY, $key) && is_string($value) && $value !== '') {
+                            $out[$id][$lang][$key] = $value;
+                        }
+                    }
+                }
+            }
+        }
+
+        return $this->contributedCache = $out;
     }
 
     /**
@@ -662,7 +862,8 @@ final class TranslationSourceIndex
     {
         $parts = [];
         foreach ($sources as $source) {
-            $parts[] = $source['file'] . ':' . (@filemtime($source['file']) ?: 0);
+            // Contributed strings have no file; their fingerprint is part of metaFingerprint().
+            $parts[] = $source['file'] . ':' . ($this->isContributed($source) ? 0 : (@filemtime($source['file']) ?: 0));
         }
         sort($parts);
 
