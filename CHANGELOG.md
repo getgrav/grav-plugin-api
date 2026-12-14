@@ -4,6 +4,7 @@
 1. [](#new)
     * New `onApiTranslationSources` event: a plugin can add strings that don't live in a language file to its own entry in the Translations section, where they can be overridden, reverted and AI translated like any other string (Flex Objects uses it for collection labels)
     * `onApiSidebarItems` passes the signed-in user's admin language chain as `languages`, for plugins that translate their own sidebar labels
+    * The permission group of a Flex collection and the collection names in a "can't delete while other items point to it" message are shown in the admin language, using the collection title's translation (Grav 2.2.46)
 
 # v1.1.40
 ## 12/13/2026
