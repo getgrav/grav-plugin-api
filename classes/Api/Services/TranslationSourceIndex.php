@@ -273,10 +273,12 @@ final class TranslationSourceIndex
         $cache = $this->grav['cache'];
         $cacheKey = 'api-i18n-meta-' . $this->metaFingerprint();
         $cached = $cache->fetch($cacheKey);
-        if (is_array($cached) && is_array($cached['providers'] ?? null) && is_array($cached['files'] ?? null) && is_array($cached['contributed'] ?? null)) {
+        if (is_array($cached) && is_array($cached['providers'] ?? null) && is_array($cached['files'] ?? null)) {
             $this->providerCache = $cached['providers'];
             $this->fileMapCache = $cached['files'];
-            $this->contributedCache = $cached['contributed'];
+            // An entry without contributed strings (written before there were any) still holds a good inventory:
+            // the strings then come from this request's contributions, which the cache key already covers.
+            $this->contributedCache = is_array($cached['contributed'] ?? null) ? $cached['contributed'] : null;
 
             return;
         }
