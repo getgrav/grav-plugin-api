@@ -11,6 +11,8 @@
     * An upload link counts every file it stored, so a batch where a later file is refused no longer frees the slots of the files stored before it. Thanks [@sableproof](https://github.com/sableproof)
     * Webhook targets are checked the same way on every PHP version, including IPv4 addresses written as IPv6, so a webhook can't point at the server's own or internal addresses on PHP builds whose address filter misses those forms. Thanks [@3situNan](https://github.com/3situNan)
     * Saving, creating, translating and syncing a page changes its own permissions (`permissions:` in its frontmatter) only for a super administrator or an account with configuration access, the same rule that shows the Page Permissions section; a save that sends them back unchanged, as Expert mode does, still works, and a sync keeps the target translation's own permissions
+    * A new username can't start or end with a space or contain a control character, `#` or `%`, which a URL changes on the way, so every account keeps an address of its own. Applies to new users, invitations and first-run setup. Thanks [@iambuvanesh](https://github.com/iambuvanesh)
+    * Removing or replacing an avatar, or deleting an account, also removes the old avatar file and its cached thumbnail. Thanks [@iambuvanesh](https://github.com/iambuvanesh)
 
 # v1.1.40
 ## 12/13/2026

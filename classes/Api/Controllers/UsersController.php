@@ -27,6 +27,7 @@ use Grav\Plugin\Api\PermissionResolver;
 use Grav\Plugin\Api\Response\ApiResponse;
 use Grav\Plugin\Api\Serializers\UserSerializer;
 use Grav\Plugin\Api\Services\PasswordPolicyService;
+use Grav\Plugin\Api\Services\ThumbnailService;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use RocketTheme\Toolbox\Event\Event;
@@ -967,19 +968,7 @@ class UsersController extends AbstractApiController
 
         $username = $body['username'];
 
-        // Validate username format. Delegate the character rules to the core
-        // helper (Grav\Common\User\DataUser\User::isValidUsername) so the API
-        // accepts exactly what admin-classic does: anything except path
-        // traversal (`..`), a leading dot and the filesystem-dangerous
-        // characters \ / ? * : ; { } and line breaks. Keep a 3-64 length
-        // bound for a friendlier message and to match the admin-next UI hint.
-        $length = mb_strlen((string) $username);
-        if ($length < 3 || $length > 64 || str_contains((string) $username, "\0") || !DataUser::isValidUsername((string) $username)) {
-            throw new ValidationException(
-                'Invalid username format.',
-                [['field' => 'username', 'message' => 'Username must be 3-64 characters, cannot start with a period or contain "..", and cannot contain \\ / ? * : ; { } or a line break.']],
-            );
-        }
+        $this->assertValidNewUsername((string) $username);
 
         /** @var UserCollectionInterface $accounts */
         $accounts = $this->grav['accounts'];
@@ -1637,6 +1626,9 @@ class UsersController extends AbstractApiController
         // account given the same username.
         (new ApiKeyManager())->revokeAllFor($username);
 
+        // So does its avatar.
+        $this->removeAvatarFiles($user->get('avatar'));
+
         $this->fireEvent('onApiUserDeleted', ['username' => $username]);
 
         return ApiResponse::noContent(
@@ -1715,6 +1707,7 @@ class UsersController extends AbstractApiController
         $relativePath = $relativeBase . '/avatars/' . $filename;
 
         // Update user's avatar reference
+        $previous = $user->get('avatar');
         $user->set('avatar', [
             $relativePath => [
                 'name' => $filename,
@@ -1724,6 +1717,9 @@ class UsersController extends AbstractApiController
             ],
         ]);
         $user->save();
+
+        // The replaced avatar is no longer referenced by the account.
+        $this->removeAvatarFiles($previous, $filepath);
 
         return ApiResponse::create(
             $this->serializeUser($user),
@@ -1750,19 +1746,7 @@ class UsersController extends AbstractApiController
         // Sibling gap found alongside GHSA-985r-mpj8-5rqw.
         $this->requireNotSuperTarget($request, $user);
 
-        // Delete avatar file(s). The path comes from the account file, so only a
-        // file inside the avatars folder is removed, never one it points at elsewhere.
-        $avatar = $user->get('avatar');
-        if (is_array($avatar)) {
-            foreach ($avatar as $entry) {
-                if (is_array($entry)) {
-                    $filePath = UserSerializer::storedAvatarFile($entry['path'] ?? null, 'account://avatars');
-                    if ($filePath !== null) {
-                        @unlink($filePath);
-                    }
-                }
-            }
-        }
+        $this->removeAvatarFiles($user->get('avatar'));
 
         $user->set('avatar', []);
         $user->save();
@@ -1772,6 +1756,38 @@ class UsersController extends AbstractApiController
             200,
             $this->invalidationHeaders(['users:update:' . $username]),
         );
+    }
+
+    /**
+     * Remove the files of an account's stored avatar entries, with their cached
+     * thumbnails (served publicly by the thumbnail route, which would otherwise
+     * keep answering for an image that is gone). The paths come from the account
+     * file, so only a file inside the avatars folder is removed, never one an
+     * entry points at elsewhere.
+     *
+     * @param mixed       $avatar The account's `avatar` value.
+     * @param string|null $keep   A file to leave in place (the avatar just stored).
+     */
+    private function removeAvatarFiles(mixed $avatar, ?string $keep = null): void
+    {
+        if (!is_array($avatar)) {
+            return;
+        }
+
+        $thumbnails = null;
+        $keep = $keep !== null ? (realpath($keep) ?: $keep) : null;
+        foreach ($avatar as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $filePath = UserSerializer::storedAvatarFile($entry['path'] ?? null, 'account://avatars');
+            if ($filePath === null || $filePath === $keep) {
+                continue;
+            }
+            $thumbnails ??= ThumbnailService::forGrav($this->grav, UserSerializer::AVATAR_THUMB_SIZE);
+            $thumbnails->forget($filePath);
+            @unlink($filePath);
+        }
     }
 
     /**

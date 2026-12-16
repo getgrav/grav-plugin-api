@@ -11,6 +11,9 @@ use Grav\Plugin\Api\Services\PathContainment;
 
 class UserSerializer implements SerializerInterface
 {
+    /** Longest edge, in pixels, of the thumbnail an avatar is served as. */
+    public const AVATAR_THUMB_SIZE = 200;
+
     public function serialize(object $resource, array $options = []): array
     {
         /** @var UserInterface $resource */
@@ -106,7 +109,7 @@ class UserSerializer implements SerializerInterface
 
     private static function thumbnailUrl(string $filePath): ?string
     {
-        $thumbService = \Grav\Plugin\Api\Services\ThumbnailService::forGrav(\Grav\Common\Grav::instance(), 200);
+        $thumbService = \Grav\Plugin\Api\Services\ThumbnailService::forGrav(\Grav\Common\Grav::instance(), self::AVATAR_THUMB_SIZE);
         $filename = $thumbService->thumbnailFilename($filePath);
         if (!$filename) {
             return null;
