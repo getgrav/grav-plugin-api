@@ -459,6 +459,21 @@ abstract class AbstractApiController
     }
 
     /**
+     * Whether the caller may manage a page's own rules (`header.permissions`).
+     *
+     * The API form of the `security@: {or: [admin.super, admin.configuration.pages]}`
+     * gate on the Page Permissions section of the page Security tab. Both the
+     * blueprint served to the editor and every page write check this, so what
+     * the editor shows and what a save may change always agree.
+     */
+    protected function canManagePagePermissions(ServerRequestInterface $request): bool
+    {
+        return $this->getUser($request) !== null
+            && ($this->isSuperWithinScope($request)
+                || $this->hasPermissionWithinScope($request, 'api.config'));
+    }
+
+    /**
      * Whether this request may act on a `users/<someone-else>` blueprint scope.
      *
      * Handed to BlueprintPathResolver, which cannot see the request and so cannot

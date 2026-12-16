@@ -854,9 +854,8 @@ class BlueprintController extends AbstractApiController
         // unlocking the section: a bare isSuperAdmin() let a scoped key minted on
         // a super-admin account edit page permissions without carrying admin.super
         // (or api.config) in its scopes at all (GHSA-mcx6-4rvg-7r8v).
-        $canManagePermissions = $user !== null
-            && ($this->isSuperWithinScope($request)
-                || $this->hasPermissionWithinScope($request, 'api.config'));
+        // Page writes apply the same check (see canManagePagePermissions()).
+        $canManagePermissions = $user !== null && $this->canManagePagePermissions($request);
 
         if (isset($securityFields['_admin'])) {
             if ($canManagePermissions) {
