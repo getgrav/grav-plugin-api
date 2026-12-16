@@ -224,6 +224,8 @@ class BlueprintPathResolver
      *   - 'accounts', 'config', 'env': the config-bearing dirs under `user/`,
      *     where 'env' also covers the configuration folders of any folder Grav
      *     may read as an environment (see isEnvironmentConfigDir());
+     *   - 'data': anywhere inside `user/data/`, where plugins keep their own
+     *     records and databases;
      *   - 'templates': a folder Twig loads templates from (see isTemplateDir());
      *   - 'theme_or_plugin': anywhere inside `user/themes/` or `user/plugins/`;
      *   - 'outside': anywhere outside the user root;
@@ -263,6 +265,7 @@ class BlueprintPathResolver
                 'accounts' => $userRoot . '/accounts',
                 'config'   => $userRoot . '/config',
                 'env'      => $userRoot . '/env',
+                'data'     => $userRoot . '/data',
             ];
             foreach ($map as $label => $forbidden) {
                 $normalizedForbidden = rtrim(str_replace('\\', '/', $forbidden), '/');

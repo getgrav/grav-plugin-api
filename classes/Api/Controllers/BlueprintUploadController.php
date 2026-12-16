@@ -52,6 +52,14 @@ class BlueprintUploadController extends AbstractApiController
     ];
 
     /**
+     * `user/data/` holds what plugins record and rely on (databases, logs,
+     * form submissions, keys), none of which is media. Without super admin,
+     * uploads and deletes there are limited to the same image files, which
+     * still covers image fields whose destination sits under `user/data/`.
+     */
+    private const DATA_FOLDER = 'user/data/';
+
+    /**
      * Per-endpoint extension denylist on top of `security.uploads_dangerous_extensions`.
      * Nothing lifts these, not even a field's `allow_extensions`.
      *
@@ -109,7 +117,12 @@ class BlueprintUploadController extends AbstractApiController
             $this->getUser($request),
             $this->mayWriteUsersScope($request)
         );
-        $isAccountsDir = $this->guardTargetDir($request, $targetDir) === 'accounts';
+        $classification = $this->guardTargetDir($request, $targetDir);
+        $imagesOnlyIn = match (true) {
+            $classification === 'accounts' => 'user/accounts/',
+            $classification === 'data' && !$this->isSuperWithinScope($request) => self::DATA_FOLDER,
+            default => null,
+        };
         $files = $this->flattenUploadedFiles($request->getUploadedFiles());
         $this->guardPageFolder($request, $targetDir, array_filter(
             $files,
@@ -145,7 +158,7 @@ class BlueprintUploadController extends AbstractApiController
 
         $saved = [];
         foreach ($files as $file) {
-            $saved[] = $this->processUploadedFile($file, $targetDir, $isAccountsDir, $settings, $lifted);
+            $saved[] = $this->processUploadedFile($file, $targetDir, $imagesOnlyIn, $settings, $lifted);
         }
 
         // Build a response payload describing each saved file in a Grav
@@ -202,7 +215,18 @@ class BlueprintUploadController extends AbstractApiController
         $targetDir = dirname($absolute);
         $filename = basename($absolute);
 
+        $this->assertSafeFilename($filename);
         $classification = $this->guardTargetDir($request, $targetDir, $filename);
+
+        if (
+            $classification === 'data'
+            && !$this->isSuperWithinScope($request)
+            && !in_array(strtolower(pathinfo($filename, PATHINFO_EXTENSION)), self::ACCOUNTS_IMAGE_EXTENSIONS, true)
+        ) {
+            throw new ForbiddenException(
+                'Deleting files other than images under ' . self::DATA_FOLDER . ' requires super admin access.'
+            );
+        }
 
         // Symmetric to the upload path: deletes targeting `user/accounts/` may
         // only act on image files (avatars). Without this gate, a holder of
@@ -231,7 +255,7 @@ class BlueprintUploadController extends AbstractApiController
                 $path
             )
             : [];
-        $this->assertSafeExtension($filename, false, $lifted);
+        $this->assertSafeExtension($filename, null, $lifted);
         $this->guardPageFolder($request, $targetDir, self::isPageContentFile($filename));
 
         // Idempotent: a file that's already gone is indistinguishable from a
@@ -324,7 +348,7 @@ class BlueprintUploadController extends AbstractApiController
     private function processUploadedFile(
         UploadedFileInterface $file,
         string $targetDir,
-        bool $isAccountsDir,
+        ?string $imagesOnlyIn,
         ?UploadFieldSettings $settings = null,
         array $lifted = [],
     ): string {
@@ -347,7 +371,7 @@ class BlueprintUploadController extends AbstractApiController
         // Extension policy first (the security floor), then the field's accept
         // allowlist. Both run against the original name; random_name/
         // avoid_overwriting are applied afterwards and preserve the extension.
-        $this->assertSafeExtension($filename, $isAccountsDir, $lifted);
+        $this->assertSafeExtension($filename, $imagesOnlyIn, $lifted);
         UploadFieldSettings::assertCoreFilenameRules($filename);
         $settings?->assertAccepted($filename);
 
@@ -387,15 +411,17 @@ class BlueprintUploadController extends AbstractApiController
      *   2. Per-endpoint denylist for known-config formats (yaml, json, twig, ...)
      *   3. Page content and stylesheets (md, css, ...), unless `$lifted` names
      *      them: the extensions the owning field's blueprint allows
-     *   4. If target is `user/accounts/`, restrict to image extensions only —
-     *      the directory doubles as Grav's authoritative account store, so
-     *      anything non-image is a privesc surface (GHSA-6xx2-m8wv-756h).
+     *   4. If `$imagesOnlyIn` names the target folder, restrict to image
+     *      extensions only: `user/accounts/` doubles as Grav's authoritative
+     *      account store (GHSA-6xx2-m8wv-756h), and `user/data/` holds plugin
+     *      records (see DATA_FOLDER).
      *
      * Returns the lowercased extension for callers that want it.
      *
+     * @param string|null $imagesOnlyIn Folder, as shown in the error, that takes image files only.
      * @param string[] $lifted From liftedExtensions(); only ever CONTENT_EXTENSIONS entries.
      */
-    private function assertSafeExtension(string $filename, bool $isAccountsDir, array $lifted = []): string
+    private function assertSafeExtension(string $filename, ?string $imagesOnlyIn, array $lifted = []): string
     {
         $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
         if ($extension === '') {
@@ -424,9 +450,9 @@ class BlueprintUploadController extends AbstractApiController
             }
         }
 
-        if ($isAccountsDir && !in_array($extension, self::ACCOUNTS_IMAGE_EXTENSIONS, true)) {
+        if ($imagesOnlyIn !== null && !in_array($extension, self::ACCOUNTS_IMAGE_EXTENSIONS, true)) {
             throw new ValidationException(
-                "Only image files (" . implode(', ', self::ACCOUNTS_IMAGE_EXTENSIONS) . ") may be uploaded to user/accounts/."
+                "Only image files (" . implode(', ', self::ACCOUNTS_IMAGE_EXTENSIONS) . ") may be uploaded to {$imagesOnlyIn}."
             );
         }
 
@@ -582,6 +608,8 @@ class BlueprintUploadController extends AbstractApiController
      *   - Anywhere outside `user/` (cache, logs, system, ...): super admin only.
      *   - `user/accounts/` is allowed (avatars) but extension-restricted in
      *     `assertSafeExtension()` and the delete path.
+     *   - `user/data/` is allowed, but without super admin only for image
+     *     files (see DATA_FOLDER).
      *
      * `$filename` is optional — pass it for delete-path checks (where we
      * have the final filename) so the error message can name the target;

@@ -387,7 +387,7 @@ class BlueprintUploadPrivescTest extends TestCase
             'new folder below user' => ['uploads'],
             'new folder below user, nested' => ['uploads/2026/config'],
             'existing environment folder, not its configuration' => ['legacy.example.com/images'],
-            'a config folder further down' => ['data/files/config'],
+            'a config folder further down' => ['images/files/config'],
         ];
     }
 
@@ -478,5 +478,126 @@ class BlueprintUploadPrivescTest extends TestCase
         $this->expectException(ForbiddenException::class);
         $controller->delete($request);
         $this->assertFileExists($this->userRoot . '/config/system.yaml');
+    }
+
+    // ------------------------------------------------------------------
+    // `user/data/`: plugin data stores. Without super admin, images only.
+    // ------------------------------------------------------------------
+
+    private function mediaWriter(): UserInterface
+    {
+        return TestHelper::createMockUser('uploader', [
+            'access' => ['api' => ['access' => true, 'media' => ['write' => true]]],
+        ]);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function dataStoreFiles(): array
+    {
+        return [
+            'sqlite database' => ['user://data/api/audit', 'audit.sqlite'],
+            'sqlite write-ahead log' => ['user://data/api/audit', 'audit.sqlite-wal'],
+            'plain relative path' => ['data/forum-pro/db', 'forum.db'],
+            'form submission' => ['data/contact', 'submission.txt'],
+            'key file' => ['data/sync-hub', 'key.pem'],
+        ];
+    }
+
+    #[Test]
+    #[\PHPUnit\Framework\Attributes\DataProvider('dataStoreFiles')]
+    public function media_writer_cannot_upload_non_images_into_user_data(string $destination, string $filename): void
+    {
+        $dir = $this->userRoot . '/' . preg_replace('#^user://#', '', $destination);
+        @mkdir($dir, 0775, true);
+        file_put_contents($dir . '/' . $filename, 'original');
+
+        $controller = $this->buildController();
+        $request = $this->makeRequest($this->mediaWriter(), [
+            'destination' => $destination,
+            'scope'       => '',
+        ], ['file' => $this->makeUpload($filename, 'replaced')]);
+
+        try {
+            $controller->upload($request);
+            self::fail('The upload was accepted.');
+        } catch (ForbiddenException|ValidationException $e) {
+            self::assertStringContainsString('user/data/', $e->getMessage());
+        }
+        self::assertSame('original', file_get_contents($dir . '/' . $filename));
+    }
+
+    #[Test]
+    #[\PHPUnit\Framework\Attributes\DataProvider('dataStoreFiles')]
+    public function media_writer_cannot_delete_non_images_in_user_data(string $destination, string $filename): void
+    {
+        $relative = preg_replace('#^user://#', '', $destination) . '/' . $filename;
+        @mkdir(dirname($this->userRoot . '/' . $relative), 0775, true);
+        file_put_contents($this->userRoot . '/' . $relative, 'original');
+
+        $controller = $this->buildController();
+        $request = $this->makeRequest($this->mediaWriter(), ['path' => 'user/' . $relative]);
+
+        try {
+            $controller->delete($request);
+            self::fail('The delete was accepted.');
+        } catch (ForbiddenException $e) {
+            self::assertStringContainsString('user/data/', $e->getMessage());
+        }
+        self::assertFileExists($this->userRoot . '/' . $relative);
+    }
+
+    #[Test]
+    public function media_writer_can_still_upload_and_delete_images_in_user_data(): void
+    {
+        @mkdir($this->userRoot . '/data/flex-objects/team-photos', 0775, true);
+        $controller = $this->buildController();
+
+        $response = $controller->upload($this->makeRequest($this->mediaWriter(), [
+            'destination' => 'user://data/flex-objects/team-photos',
+            'scope'       => '',
+        ], ['file' => $this->makeUpload('jane.jpg', "\xFF\xD8\xFF")]));
+        self::assertSame(201, $response->getStatusCode());
+        self::assertFileExists($this->userRoot . '/data/flex-objects/team-photos/jane.jpg');
+
+        $response = $controller->delete($this->makeRequest($this->mediaWriter(), [
+            'path' => 'user/data/flex-objects/team-photos/jane.jpg',
+        ]));
+        self::assertSame(204, $response->getStatusCode());
+        self::assertFileDoesNotExist($this->userRoot . '/data/flex-objects/team-photos/jane.jpg');
+    }
+
+    #[Test]
+    public function super_admin_can_still_upload_other_files_into_user_data(): void
+    {
+        @mkdir($this->userRoot . '/data/downloads', 0775, true);
+        $admin = TestHelper::createMockUser('admin', [
+            'access' => ['api' => ['access' => true, 'super' => true]],
+        ]);
+
+        $response = $this->buildController()->upload($this->makeRequest($admin, [
+            'destination' => 'data/downloads',
+            'scope'       => '',
+        ], ['file' => $this->makeUpload('brochure.pdf', '%PDF-1.7')]));
+
+        self::assertSame(201, $response->getStatusCode());
+        self::assertFileExists($this->userRoot . '/data/downloads/brochure.pdf');
+    }
+
+    #[Test]
+    public function delete_refuses_hidden_files(): void
+    {
+        @mkdir($this->userRoot . '/data', 0775, true);
+        file_put_contents($this->userRoot . '/data/.htaccess', "Require all denied\n");
+        $admin = TestHelper::createMockUser('admin', [
+            'access' => ['api' => ['access' => true, 'super' => true]],
+        ]);
+
+        try {
+            $this->buildController()->delete($this->makeRequest($admin, ['path' => 'user/data/.htaccess']));
+            self::fail('The delete was accepted.');
+        } catch (ValidationException $e) {
+            self::assertStringContainsString('Invalid filename', $e->getMessage());
+        }
+        self::assertFileExists($this->userRoot . '/data/.htaccess');
     }
 }

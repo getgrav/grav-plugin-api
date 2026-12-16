@@ -6,6 +6,7 @@
 1. [](#improved)
     * The `editorFont` preference accepts `prose-wide`, the prose font using the full width of the Markdown editor [admin2#243](https://github.com/getgrav/grav-plugin-admin2/issues/243)
 1. [](#bugfix)
+    * Blueprint file uploads and deletes in `user/data/`, where plugins keep their records and databases, are limited to image files unless the account is a super admin, and deletes no longer remove hidden files such as `.htaccess`
     * A user's `twofa_enabled` reads as on only when the account also has a 2FA secret, so Admin2 shows 2FA as off, and offers to set it up, for an account that was saved as on without one and never asked for a code [login#361](https://github.com/getgrav/grav-plugin-login/issues/361)
 
 # v1.1.40
