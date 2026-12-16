@@ -30,7 +30,8 @@ class UserSerializer implements SerializerInterface
                 'is_string',
             )),
             'avatar_url' => self::resolveAvatarUrl($resource),
-            'twofa_enabled' => (bool) $resource->get('twofa_enabled', false),
+            // On only with a secret to check codes against: without one, sign-in never asks for a code.
+            'twofa_enabled' => (bool) $resource->get('twofa_enabled', false) && (string) $resource->get('twofa_secret', '') !== '',
             'twofa_secret' => $resource->get('twofa_secret') ? true : false,
             // How many passkeys the account holds (the list: GET /users/{u}/passkeys).
             'passkeys' => count(array_filter((array) $resource->get('passkeys', []), 'is_array')),

@@ -1,10 +1,12 @@
 # v1.1.41
-## 12/15/2026
+## 12/16/2026
 
 1. [](#new)
     * Uploaded JPEG, PNG, WebP and AVIF images can be capped at a maximum long edge on the server (`upload_resize`, off by default with 2560 pixels pre-filled) for page, site and Flex object media, leaving GIFs and animated images alone and keeping the original whenever the resize can't run or comes out larger [#42](https://github.com/getgrav/grav-plugin-api/issues/42)
 1. [](#improved)
     * The `editorFont` preference accepts `prose-wide`, the prose font using the full width of the Markdown editor [admin2#243](https://github.com/getgrav/grav-plugin-admin2/issues/243)
+1. [](#bugfix)
+    * A user's `twofa_enabled` reads as on only when the account also has a 2FA secret, so Admin2 shows 2FA as off, and offers to set it up, for an account that was saved as on without one and never asked for a code [login#361](https://github.com/getgrav/grav-plugin-login/issues/361)
 
 # v1.1.40
 ## 12/13/2026
