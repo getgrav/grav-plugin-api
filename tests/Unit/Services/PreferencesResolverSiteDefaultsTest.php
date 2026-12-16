@@ -290,6 +290,9 @@ class PreferencesResolverSiteDefaultsTest extends TestCase
         $resolver->saveUserPreferences($user, ['editorFont' => 'mono']);
         self::assertSame('mono', $resolver->resolve($user, false)['effective']['editorFont']);
 
+        $resolver->saveUserPreferences($user, ['editorFont' => 'prose-wide']);
+        self::assertSame('prose-wide', $resolver->resolve($user, false)['effective']['editorFont']);
+
         // null removes the override and the site default applies again.
         $resolver->saveUserPreferences($user, ['editorFont' => null]);
         self::assertSame('prose', $resolver->resolve($user, false)['effective']['editorFont']);

@@ -203,6 +203,21 @@ media_metadata:
   # HTML tags on save, since they render into `<img>` attributes on the site.
   max_length: 2000
 
+upload_resize:
+  # Scale JPEG, PNG, WebP and AVIF uploads down so their long edge is at most
+  # `max_edge` pixels, on every API upload to page, site and Flex object media.
+  # Off by default: Grav resizes images on demand when it serves them, so this
+  # only pays off where storage or a Git Sync repository is the constraint, and
+  # it replaces the original for good. GIFs and animated images are never
+  # touched. The Exif orientation is applied first, so a portrait phone photo is
+  # measured on its upright height. An image that would not fit in memory_limit,
+  # that fails to resize, or whose resized copy comes out larger is kept as
+  # uploaded.
+  enabled: false
+  max_edge: 2560
+  # 1-100, for JPEG, WebP and AVIF. PNG is lossless and ignores it.
+  quality: 85
+
 pagination:
   default_per_page: 20
   max_per_page: 1000

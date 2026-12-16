@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Grav\Plugin\Api\Controllers;
 
 use Grav\Common\User\Authentication;
-use Grav\Common\User\DataUser\User as DataUser;
 use Grav\Common\User\Interfaces\UserCollectionInterface;
 use Grav\Common\User\Interfaces\UserInterface;
 use Grav\Common\Utils;
@@ -292,14 +291,8 @@ class InvitationsController extends AbstractApiController
         $username = (string) $body['username'];
         $password = (string) $body['password'];
 
-        // Username format — identical rules to UsersController::create.
-        $length = mb_strlen($username);
-        if ($length < 3 || $length > 64 || str_contains($username, "\0") || !DataUser::isValidUsername($username)) {
-            throw new ValidationException(
-                'Invalid username format.',
-                [['field' => 'username', 'message' => 'Username must be 3-64 characters, cannot start with a period or contain "..", and cannot contain \\ / ? * : ; { } or a line break.']],
-            );
-        }
+        // Username format: the same rules as UsersController::create.
+        $this->assertValidNewUsername($username);
 
         // Password policy — the same check setup and password reset apply.
         PasswordPolicyService::assertValid($this->config, $password);

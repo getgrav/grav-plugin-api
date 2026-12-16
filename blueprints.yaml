@@ -1,7 +1,7 @@
 name: API
 slug: api
 type: plugin
-version: 1.1.40
+version: 1.1.41
 description: RESTful API for Grav CMS. Provides headless access to pages, media, configuration, users, and system management.
 icon: plug
 author:
@@ -526,6 +526,42 @@ form:
                     0: PLUGIN_ADMIN.NO
                   validate:
                     type: bool
+
+            section_upload_resize:
+              type: section
+              title: PLUGIN_API.UPLOAD_RESIZE
+              underline: true
+
+            upload_resize.enabled:
+              type: toggle
+              label: PLUGIN_API.UPLOAD_RESIZE_ENABLED
+              help: PLUGIN_API.UPLOAD_RESIZE_ENABLED_HELP
+              highlight: 0
+              default: 0
+              options:
+                1: PLUGIN_ADMIN.ENABLED
+                0: PLUGIN_ADMIN.DISABLED
+              validate:
+                type: bool
+
+            upload_resize.max_edge:
+              type: text
+              label: PLUGIN_API.UPLOAD_RESIZE_MAX_EDGE
+              help: PLUGIN_API.UPLOAD_RESIZE_MAX_EDGE_HELP
+              default: 2560
+              validate:
+                type: int
+                min: 1
+
+            upload_resize.quality:
+              type: text
+              label: PLUGIN_API.UPLOAD_RESIZE_QUALITY
+              help: PLUGIN_API.UPLOAD_RESIZE_QUALITY_HELP
+              default: 85
+              validate:
+                type: int
+                min: 1
+                max: 100
 
             section_popularity:
               type: section

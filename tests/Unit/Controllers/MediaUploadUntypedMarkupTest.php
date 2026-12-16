@@ -103,7 +103,7 @@ final class MediaUploadUntypedMarkupTest extends TestCase
         };
 
         $method = new \ReflectionMethod($class, 'processUploadedFile');
-        $args = $class === MediaController::class ? [$file, $this->dir] : [$file, $this->dir, false];
+        $args = $class === MediaController::class ? [$file, $this->dir] : [$file, $this->dir, null];
         $method->invoke(new $class($grav, $config), ...$args);
     }
 }

@@ -185,9 +185,15 @@ class UploadLinksController extends AbstractApiController
             }
 
             $request = $this->actAs($request, $user, $record);
+            $media = new MediaController($this->grav, $this->config);
 
-            (new MediaController($this->grav, $this->config))->uploadPageMedia($request);
-            $stored = array_map(static fn(UploadedFileInterface $f) => basename((string) $f->getClientFilename()), $files);
+            // One file at a time, so every file that reaches the page counts
+            // against the link, even when a later one in the same post is
+            // refused. The upload page itself posts one file per request.
+            foreach ($files as $file) {
+                $media->uploadPageMedia($request->withUploadedFiles(['file' => $file]));
+                $stored[] = basename((string) $file->getClientFilename());
+            }
         } finally {
             $store->finish($token, count($files), $stored);
         }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Grav\Plugin\Api\Controllers;
 
 use Grav\Common\User\Authentication;
-use Grav\Common\User\DataUser\User as DataUser;
 use Grav\Common\User\Interfaces\UserCollectionInterface;
 use Grav\Plugin\Api\Auth\JwtAuthenticator;
 use Grav\Plugin\Api\Captcha\LoginCaptcha;
@@ -59,19 +58,7 @@ class SetupController extends AbstractApiController
         }
         $email = $body['email'];
 
-        // Validate username format. Delegate the character rules to the core
-        // helper (Grav\Common\User\DataUser\User::isValidUsername) so setup
-        // accepts exactly what admin-classic does: anything except path
-        // traversal (`..`), a leading dot and the filesystem-dangerous
-        // characters \ / ? * : ; { } and line breaks. Keep a 3-64 length
-        // bound for a friendlier message and to match the admin-next UI hint.
-        $length = mb_strlen($username);
-        if ($length < 3 || $length > 64 || str_contains($username, "\0") || !DataUser::isValidUsername($username)) {
-            throw new ValidationException(
-                'Invalid username format.',
-                [['field' => 'username', 'message' => 'Username must be 3-64 characters, cannot start with a period or contain "..", and cannot contain \\ / ? * : ; { } or a line break.']],
-            );
-        }
+        $this->assertValidNewUsername($username);
 
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             throw new ValidationException(
