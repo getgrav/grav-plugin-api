@@ -8,6 +8,7 @@
 1. [](#bugfix)
     * Blueprint file uploads and deletes in `user/data/`, where plugins keep their records and databases, are limited to image files unless the account is a super admin, and deletes no longer remove hidden files such as `.htaccess`
     * A user's `twofa_enabled` reads as on only when the account also has a 2FA secret, so Admin2 shows 2FA as off, and offers to set it up, for an account that was saved as on without one and never asked for a code [login#361](https://github.com/getgrav/grav-plugin-login/issues/361)
+    * An upload link counts every file it stored, so a batch where a later file is refused no longer frees the slots of the files stored before it. Thanks [@sableproof](https://github.com/sableproof)
 
 # v1.1.40
 ## 12/13/2026
