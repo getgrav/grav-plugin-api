@@ -3,6 +3,8 @@
 
 1. [](#new)
     * Uploaded JPEG, PNG, WebP and AVIF images can be capped at a maximum long edge on the server (`upload_resize`, off by default with 2560 pixels pre-filled) for page, site and Flex object media, leaving GIFs and animated images alone and keeping the original whenever the resize can't run or comes out larger [#42](https://github.com/getgrav/grav-plugin-api/issues/42)
+1. [](#improved)
+    * The `editorFont` preference accepts `prose-wide`, the prose font using the full width of the Markdown editor [admin2#243](https://github.com/getgrav/grav-plugin-admin2/issues/243)
 
 # v1.1.40
 ## 12/13/2026

@@ -17132,8 +17132,8 @@ components:
         editorFont:
           type: string
           nullable: true
-          enum: [mono, prose]
-          description: The Markdown editor's typeface. `mono` (the default) is monospace; `prose` uses the admin's own font at a larger reading size and line length, for sites whose editors write body text rather than code. An unknown value is dropped, so the site default (or `mono`) applies.
+          enum: [mono, prose, prose-wide]
+          description: The Markdown editor's typeface. `mono` (the default) is monospace; `prose` uses the admin's own font at a larger reading size and line length, for sites whose editors write body text rather than code; `prose-wide` is the same type using the full width of the editor. An unknown value is dropped, so the site default (or `mono`) applies.
           example: mono
         editorStickyToolbar:
           type: boolean
