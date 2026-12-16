@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Grav\Plugin\Api\Controllers;
 
 use Grav\Plugin\Api\Exceptions\ValidationException;
+use Grav\Plugin\Api\Media\UploadImageResizer;
 use Grav\Plugin\Api\Serializers\MediaSerializer;
 use Grav\Plugin\Api\Services\ThumbnailService;
 use Grav\Plugin\Api\Services\UploadFieldSettings;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UploadedFileInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Shared file-upload pipeline for media endpoints: validating uploads,
@@ -143,6 +145,14 @@ trait HandlesMediaUploads
         }
 
         $this->storeUploadedFile($file, $targetDir . '/' . $filename, $filename);
+
+        // The optional cap on the long edge of raster images (off by default).
+        // It runs here, once the file is stored and before any after-upload
+        // event, so page, site and Flex object media all get it. It never
+        // fails the upload: on any problem the original is kept and logged.
+        $log = isset($this->grav['log']) ? $this->grav['log'] : null;
+        UploadImageResizer::fromConfig($this->config, $log instanceof LoggerInterface ? $log : null)
+            ?->resize($targetDir . '/' . $filename);
 
         return $filename;
     }

@@ -637,6 +637,34 @@ namespace Grav\Common\Page {
     }
 }
 
+namespace Grav\Common\Page\Medium {
+    if (!class_exists(\Grav\Common\Page\Medium\ImageMedium::class, false)) {
+        /**
+         * Minimal ImageMedium stub. The real one extends core's Data, which the
+         * Data stub below stands in for, so it cannot load next to these stubs.
+         * Core's ImageFile::applyOperations() reads these two statics before
+         * each operation, which UploadImageResizer runs through.
+         */
+        class ImageMedium
+        {
+            /** @var array<string, int[]> */
+            public static $magic_resize_actions = [
+                'resize' => [0, 1],
+                'forceResize' => [0, 1],
+                'cropResize' => [0, 1],
+                'crop' => [0, 1, 2, 3],
+                'zoomCrop' => [0, 1],
+            ];
+
+            /** @return array{0:int,1:int,2:int}|null */
+            public static function urlActionCanvas(string $action, array $args, int $width, int $height): ?array
+            {
+                return null;
+            }
+        }
+    }
+}
+
 namespace Grav\Common\GPM {
     if (!class_exists(\Grav\Common\GPM\GPM::class, false)) {
         /**
@@ -782,6 +810,21 @@ namespace Grav\Common {
                     'txt' => 'text/plain',
                     default => $default,
                 };
+            }
+
+            /**
+             * Mirrors core's parseSize(). Core's ImageFile::memoryLeft() and
+             * UploadImageResizer read memory_limit through it.
+             */
+            public static function parseSize($size): int
+            {
+                $unit = preg_replace('/[^bkmgtpezy]/i', '', (string) $size);
+                $size = (float) preg_replace('/[^0-9\.]/', '', (string) $size);
+                if ($unit) {
+                    $size *= 1024 ** stripos('bkmgtpezy', $unit[0]);
+                }
+
+                return (int) abs(round($size));
             }
         }
     }

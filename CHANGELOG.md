@@ -1,3 +1,9 @@
+# v1.1.41
+## 12/15/2026
+
+1. [](#new)
+    * Uploaded JPEG, PNG, WebP and AVIF images can be capped at a maximum long edge on the server (`upload_resize`, off by default with 2560 pixels pre-filled) for page, site and Flex object media, leaving GIFs and animated images alone and keeping the original whenever the resize can't run or comes out larger [#42](https://github.com/getgrav/grav-plugin-api/issues/42)
+
 # v1.1.40
 ## 12/13/2026
 
