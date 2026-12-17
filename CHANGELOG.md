@@ -4,6 +4,9 @@
 1. [](#new)
     * Users have a **Send Password Reset** action, next to Clear login lockout and Sign out everywhere, that emails the account the same reset link "Forgot password" would. An account that can sign in to Admin2 gets the Admin2 reset page, any other account gets the site's reset page from the Login plugin. It needs user write access, shares the Login plugin's reset limit, and only appears once the Email plugin can send mail
     * A new user can be created without a password. Such an account can't sign in until its owner chooses one, and gets a **Send Invite** action in place of Send Password Reset that emails them a link to choose their password and sign in, valid for the invitation expiry (7 days by default). User responses carry `has_password` on the list as well, and row actions can declare `when: has_password` or `when: no_password`
+    * New `onApiTranslationSources` event: a plugin can add strings that don't live in a language file to its own entry in the Translations section, where they can be overridden, reverted and AI translated like any other string (Flex Objects uses it for collection labels)
+    * `onApiSidebarItems` passes the signed-in user's admin language chain as `languages`, for plugins that translate their own sidebar labels
+    * The permission group of a Flex collection and the collection names in a "can't delete while other items point to it" message are shown in the admin language, using the collection title's translation (Grav 2.2.47)
 1. [](#bugfix)
     * Reset and invitation emails include the Admin2 route when the link falls back to the site's own URL, so they open Admin2's page instead of a missing one at the site root
 

@@ -12,6 +12,7 @@ use Grav\Common\Processors\ProcessorBase;
 use Grav\Framework\Psr7\Response;
 use Grav\Plugin\Api\Audit\AuditContext;
 use Grav\Plugin\Api\Popularity\PopularityTracker;
+use Grav\Plugin\Api\Services\AdminLabels;
 use Grav\Plugin\Api\Controllers\AuditController;
 use Grav\Plugin\Api\Controllers\AuthController;
 use Grav\Plugin\Api\Controllers\BootController;
@@ -382,7 +383,7 @@ class ApiRouter extends ProcessorBase
             if ($e instanceof \RuntimeException && $e->getMessage() === "Encoding YAML failed: '<<' cannot be used as a key") {
                 $response = ErrorResponse::create(422, 'Unprocessable Entity', "'<<' cannot be used as a YAML key.");
             } elseif ($e instanceof \Grav\Framework\Flex\FlexRestrictException) {
-                $response = $this->flexRestrictResponse($e);
+                $response = $this->flexRestrictResponse($e, $request);
             } elseif ($e instanceof \RuntimeException && $e->getCode() === 409) {
                 $response = ErrorResponse::create(409, 'Conflict', 'The saved record has changed. Reload it before saving again.');
             } else {
@@ -416,12 +417,21 @@ class ApiRouter extends ProcessorBase
     /**
      * A Flex delete core refused because of relations (`on_delete`), from any controller (users, groups, plugins):
      * the 409 the flex-objects API sends, with counts only. This handler doesn't know what the caller may list, so it
-     * never names the objects that point at the deleted one.
+     * never names the objects that point at the deleted one. Collection titles are in the caller's admin language.
      */
-    protected function flexRestrictResponse(\Grav\Framework\Flex\FlexRestrictException $e): ResponseInterface
+    protected function flexRestrictResponse(\Grav\Framework\Flex\FlexRestrictException $e, ?ServerRequestInterface $request = null): ResponseInterface
     {
         if ($e->getReason() === $e::TOO_LARGE) {
             return ErrorResponse::problem(409, 'Conflict', $e->getMessage(), ['code' => 'flex_delete_too_large', 'writes' => $e->getWrites()]);
+        }
+
+        $languages = null;
+        if ($request !== null) {
+            try {
+                $languages = (new AdminLabels($this->container, $this->config))->languages($request);
+            } catch (Throwable) {
+                // The site language, as before.
+            }
         }
 
         $flex = $this->container['flex'] ?? null;
@@ -429,11 +439,15 @@ class ApiRouter extends ProcessorBase
         foreach ($e->getBlockers() as $entry) {
             $relation = $entry['relation'];
             $directory = is_object($flex) && method_exists($flex, 'getDirectory') ? $flex->getDirectory($relation->sourceType) : null;
+            $title = $relation->sourceType;
+            if ($directory) {
+                $title = $languages !== null && method_exists($directory, 'getTranslatedTitle') ? $directory->getTranslatedTitle($languages) : $directory->getTitle();
+            }
             $blockers[] = [
                 'relation' => $relation->inverse ?? $relation->name,
                 'type' => $relation->sourceType,
                 'field' => $relation->field,
-                'title' => $directory ? $directory->getTitle() : $relation->sourceType,
+                'title' => $title,
                 'count' => $entry['count'],
                 'items' => [],
             ];

@@ -69,10 +69,11 @@ class SidebarController extends AbstractApiController
     public function itemsData(ServerRequestInterface $request): array
     {
         $this->requirePermission($request, 'api.access');
-        $this->primeAdminLanguages($request);
+        $languages = $this->primeAdminLanguages($request);
 
         $user = $this->getUser($request);
-        $event = new Event(['items' => [], 'user' => $user]);
+        // `languages`: the admin language chain, for a plugin that resolves labels itself (Flex directory titles).
+        $event = new Event(['items' => [], 'user' => $user, 'languages' => $languages]);
         $this->grav->fireEvent('onApiSidebarItems', $event);
         $filtered = [];
         foreach ($event['items'] as $item) {
