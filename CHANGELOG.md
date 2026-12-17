@@ -1,3 +1,11 @@
+# v1.1.42
+## 12/17/2026
+
+1. [](#new)
+    * Users have a **Send Password Reset** action, next to Clear login lockout and Sign out everywhere, that emails the account the same reset link "Forgot password" would. An account that can sign in to Admin2 gets the Admin2 reset page, any other account gets the site's reset page from the Login plugin. It needs user write access, shares the Login plugin's reset limit, and only appears once the Email plugin can send mail
+1. [](#bugfix)
+    * Reset and invitation emails include the Admin2 route when the link falls back to the site's own URL, so they open Admin2's page instead of a missing one at the site root
+
 # v1.1.41
 ## 12/16/2026
 

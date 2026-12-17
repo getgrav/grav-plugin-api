@@ -1,4 +1,12 @@
 PLUGIN_API:
+  SEND_PASSWORD_RESET_LABEL: "Send Password Reset"
+  SEND_PASSWORD_RESET_CONFIRM: "Email this user a link to choose a new password? Their current password keeps working until they do."
+  SEND_PASSWORD_RESET_SENT: "Password reset link sent to %s"
+  SEND_PASSWORD_RESET_NO_EMAIL: "%s has no email address to send a reset link to."
+  SEND_PASSWORD_RESET_NO_MAILER: "Email isn't set up, so no reset link can be sent. Configure the Email plugin first."
+  SEND_PASSWORD_RESET_NO_HOST: "Reset links are held back because Require Trusted Host is on and no Site Host is set in the Login plugin."
+  SEND_PASSWORD_RESET_LIMITED: "Too many reset links for this account. Try again in %d minutes."
+  SEND_PASSWORD_RESET_FAILED: "The reset email could not be sent. Check the Email plugin settings and the log."
   # Permission labels (independent of admin plugin)
   ACCESS_SITE: "Site"
   ACCESS_SITE_LOGIN: "Login to Site"

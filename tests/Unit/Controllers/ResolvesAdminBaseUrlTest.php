@@ -23,6 +23,9 @@ class ResolvesAdminBaseUrlTest extends TestCase
 {
     public const SERVER_URL = 'https://admin.example.com';
 
+    /** Where a rejected URL falls back to: the server's own root plus the Admin2 route. */
+    public const FALLBACK_URL = self::SERVER_URL . '/admin';
+
     /**
      * Build an object that exposes the trait under test, wired to a Grav whose
      * own root URL is SERVER_URL and the given list of allowlisted CORS origins.
@@ -89,7 +92,7 @@ class ResolvesAdminBaseUrlTest extends TestCase
 
         $result = $resolver->resolve('http://attacker.com', $request);
 
-        self::assertSame(self::SERVER_URL, $result);
+        self::assertSame(self::FALLBACK_URL, $result);
         self::assertStringNotContainsString('attacker.com', $result);
     }
 
@@ -103,7 +106,7 @@ class ResolvesAdminBaseUrlTest extends TestCase
 
         $result = $resolver->resolve(null, $request);
 
-        self::assertSame(self::SERVER_URL, $result);
+        self::assertSame(self::FALLBACK_URL, $result);
         self::assertStringNotContainsString('attacker.com', $result);
     }
 
@@ -117,7 +120,7 @@ class ResolvesAdminBaseUrlTest extends TestCase
 
         $result = $resolver->resolve(null, $request);
 
-        self::assertSame(self::SERVER_URL, $result);
+        self::assertSame(self::FALLBACK_URL, $result);
         self::assertStringNotContainsString('attacker.com', $result);
     }
 
@@ -146,7 +149,7 @@ class ResolvesAdminBaseUrlTest extends TestCase
 
         $result = $resolver->resolve('http://attacker.com', $request);
 
-        self::assertSame(self::SERVER_URL, $result);
+        self::assertSame(self::FALLBACK_URL, $result);
     }
 
     #[Test]
@@ -187,7 +190,7 @@ class ResolvesAdminBaseUrlTest extends TestCase
 
         $result = $resolver->resolve($url, $request);
 
-        self::assertSame(self::SERVER_URL, $result);
+        self::assertSame(self::FALLBACK_URL, $result);
         self::assertStringNotContainsString('attacker.com', $result);
     }
 
@@ -200,7 +203,7 @@ class ResolvesAdminBaseUrlTest extends TestCase
 
         $result = $resolver->resolve(null, $request);
 
-        self::assertSame(self::SERVER_URL, $result);
+        self::assertSame(self::FALLBACK_URL, $result);
         self::assertStringNotContainsString('attacker.com', $result);
     }
 
@@ -212,7 +215,7 @@ class ResolvesAdminBaseUrlTest extends TestCase
 
         $result = $resolver->resolve('https://attacker.com@admin.example.com', $request);
 
-        self::assertSame(self::SERVER_URL, $result);
+        self::assertSame(self::FALLBACK_URL, $result);
         self::assertStringNotContainsString('attacker.com', $result);
     }
 
@@ -235,6 +238,6 @@ class ResolvesAdminBaseUrlTest extends TestCase
 
         $result = $resolver->resolve('javascript:alert(1)', $request);
 
-        self::assertSame(self::SERVER_URL, $result);
+        self::assertSame(self::FALLBACK_URL, $result);
     }
 }
