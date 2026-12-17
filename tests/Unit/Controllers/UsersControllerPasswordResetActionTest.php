@@ -18,7 +18,8 @@ use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * The "Send Password Reset" user action emails an account the same reset
- * link it would get from "Forgot password".
+ * link it would get from "Forgot password". "Send Invite" emails an account
+ * created without a password a link to choose one.
  */
 #[CoversClass(UsersController::class)]
 class UsersControllerPasswordResetActionTest extends TestCase
@@ -192,9 +193,36 @@ class UsersControllerPasswordResetActionTest extends TestCase
     private function editor(string $email = 'editor@example.com'): UserInterface
     {
         return TestHelper::createMockUser('editor', [
-            'access' => ['api' => ['access' => true]],
-            'email'  => $email,
+            'access'          => ['api' => ['access' => true]],
+            'email'           => $email,
+            'hashed_password' => password_hash('Existing-password-1!', PASSWORD_DEFAULT),
         ]);
+    }
+
+    /** An account created without a password. */
+    private function newcomer(array $access = ['api' => ['access' => true]]): UserInterface
+    {
+        return TestHelper::createMockUser('newcomer', [
+            'access' => $access,
+            'email'  => 'newcomer@example.com',
+        ]);
+    }
+
+    private function sendAction(UsersController $controller, UserInterface $caller, string $target, string $id): ResponseInterface
+    {
+        $body = ['id' => $id, 'admin_base_url' => 'https://example.test/admin'];
+
+        return $controller->rowAction(TestHelper::createMockRequest(
+            method: 'POST',
+            path: '/api/v1/users/' . $target . '/row-action',
+            headers: ['Content-Type' => 'application/json'],
+            body: json_encode($body),
+            attributes: [
+                'api_user'     => $caller,
+                'json_body'    => $body,
+                'route_params' => ['username' => $target],
+            ],
+        ));
     }
 
     /** @return list<string> */
@@ -210,6 +238,11 @@ class UsersControllerPasswordResetActionTest extends TestCase
         $controller = $this->buildController(['manager' => $manager]);
 
         self::assertContains('api-password-reset', $this->actionIds($controller, $manager));
+        self::assertContains('api-invite', $this->actionIds($controller, $manager));
+
+        $when = array_column($this->decode($controller->rowActions($this->listRequest($manager)))['actions'], 'when', 'id');
+        self::assertSame('has_password', $when['api-password-reset']);
+        self::assertSame('no_password', $when['api-invite']);
     }
 
     #[Test]
@@ -220,6 +253,63 @@ class UsersControllerPasswordResetActionTest extends TestCase
 
         $reader = $this->reader();
         self::assertNotContains('api-password-reset', $this->actionIds($this->buildController(['reader' => $reader]), $reader));
+        self::assertNotContains('api-invite', $this->actionIds($this->buildController(['reader' => $reader]), $reader));
+    }
+
+    #[Test]
+    public function an_account_without_a_password_gets_an_invite_to_admin2(): void
+    {
+        $manager = $this->manager();
+        $newcomer = $this->newcomer();
+        $controller = $this->buildController(['manager' => $manager, 'newcomer' => $newcomer]);
+
+        $before = time();
+        $result = $this->decode($this->sendAction($controller, $manager, 'newcomer', 'api-invite'));
+
+        self::assertSame('success', $result['status']);
+        self::assertStringStartsWith('PLUGIN_API.SEND_INVITE_SENT', $result['message']);
+        self::assertCount(1, $this->mailer->sent);
+        $sent = $this->mailer->sent[0];
+        self::assertSame('emails/api/choose-password.html.twig', $sent['params']['body'][0]['template']);
+        self::assertSame('newcomer@example.com', $sent['params']['to']);
+        self::assertSame(7, $sent['context']['days']);
+
+        [$token, $expire] = explode('::', (string) $newcomer->get('reset'));
+        self::assertSame('https://example.test/admin/reset?user=newcomer&token=' . $token . '&invite=1', $sent['context']['invite_link']);
+        self::assertGreaterThanOrEqual($before + 604800, (int) $expire);
+        self::assertSame(1, $this->login->registered);
+    }
+
+    #[Test]
+    public function either_button_sends_the_email_that_fits_the_account(): void
+    {
+        $manager = $this->manager();
+        $newcomer = $this->newcomer();
+        $editor = $this->editor();
+        $controller = $this->buildController(['manager' => $manager, 'newcomer' => $newcomer, 'editor' => $editor]);
+
+        $this->sendAction($controller, $manager, 'newcomer', 'api-password-reset');
+        $this->sendAction($controller, $manager, 'editor', 'api-invite');
+
+        self::assertSame('emails/api/choose-password.html.twig', $this->mailer->sent[0]['params']['body'][0]['template']);
+        self::assertSame('emails/api/reset-password.html.twig', $this->mailer->sent[1]['params']['body'][0]['template']);
+    }
+
+    #[Test]
+    public function a_site_only_account_is_invited_to_the_site_reset_page(): void
+    {
+        $manager = $this->manager();
+        $member = $this->newcomer(['site' => ['login' => true]]);
+        $controller = $this->buildController(['manager' => $manager, 'newcomer' => $member]);
+
+        $result = $this->decode($this->sendAction($controller, $manager, 'newcomer', 'api-invite'));
+
+        self::assertSame('success', $result['status']);
+        [$token] = explode('::', (string) $member->get('reset'));
+        self::assertSame(
+            'https://example.test/reset_password/task:login.reset/token:' . $token . '/user:newcomer',
+            $this->mailer->sent[0]['context']['invite_link'],
+        );
     }
 
     #[Test]

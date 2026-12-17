@@ -15,11 +15,12 @@ use Psr\Http\Message\ServerRequestInterface;
 trait SendsPasswordResetEmail
 {
     /**
-     * Store a new 24-hour reset token on the account and return it. Same
-     * storage format as the login plugin's Controller::taskForgot, so the
-     * token works with either the Admin2 or the site reset page.
+     * Store a new reset token on the account and return it, valid for
+     * `$lifetime` seconds (24 hours by default). Same storage format as the
+     * login plugin's Controller::taskForgot, so the token works with either
+     * the Admin2 or the site reset page.
      */
-    protected function issueResetToken(UserInterface $user): string
+    protected function issueResetToken(UserInterface $user, int $lifetime = 86400): string
     {
         try {
             $randomBytes = random_bytes(16);
@@ -28,7 +29,7 @@ trait SendsPasswordResetEmail
         }
 
         $token = md5(uniqid($randomBytes, true));
-        $expire = time() + 86400; // 24 hours
+        $expire = time() + $lifetime;
 
         $user->set('reset', $token . '::' . $expire);
         $user->save();
@@ -63,11 +64,7 @@ trait SendsPasswordResetEmail
             return false;
         }
 
-        $adminBase = $this->resolveAdminBaseUrl($clientBaseUrl, $request);
-
-        $resetLink = rtrim($adminBase, '/')
-            . '/reset?user=' . rawurlencode((string) $user->username)
-            . '&token=' . rawurlencode($token);
+        $resetLink = $this->adminNextResetLink($user, $token, $clientBaseUrl, $request);
 
         $cfg = $this->grav['config'];
         $siteHost = (string) ($cfg->get('plugins.login.site_host') ?: ($this->grav['uri']->host() ?? ''));
@@ -97,5 +94,52 @@ trait SendsPasswordResetEmail
         $email->send($message);
 
         return true;
+    }
+
+    /** The Admin2 page where an account chooses a new password. */
+    protected function adminNextResetLink(UserInterface $user, string $token, mixed $clientBaseUrl, ServerRequestInterface $request): string
+    {
+        return rtrim($this->resolveAdminBaseUrl($clientBaseUrl, $request), '/')
+            . '/reset?user=' . rawurlencode((string) $user->username)
+            . '&token=' . rawurlencode($token);
+    }
+
+    /**
+     * Invite the owner of an account that has no password yet to choose one
+     * and sign in. `$link` is the Admin2 or site page that takes the token.
+     */
+    protected function sendChoosePasswordInvite(UserInterface $user, string $link, int $lifetime, UserInterface $actor): void
+    {
+        if (!isset($this->grav['Email'])) {
+            throw new \RuntimeException('Email service not available.');
+        }
+
+        $cfg = $this->grav['config'];
+        $siteHost = (string) ($cfg->get('plugins.login.site_host') ?: ($this->grav['uri']->host() ?? ''));
+
+        $context = [
+            'invite_link' => $link,
+            'user'        => $user,
+            'actor'       => (string) ($actor->get('fullname') ?: $actor->username),
+            'days'        => max(1, (int) round($lifetime / 86400)),
+            'site_name'   => $cfg->get('site.title', 'Website'),
+            'site_host'   => $siteHost,
+            'author'      => $cfg->get('site.author.name', ''),
+        ];
+
+        $params = [
+            'to'   => (string) $user->get('email'),
+            'body' => [
+                [
+                    'content_type' => 'text/html',
+                    'template'     => 'emails/api/choose-password.html.twig',
+                    'body'         => '',
+                ],
+            ],
+        ];
+
+        /** @var \Grav\Plugin\Email\Email $email */
+        $email = $this->grav['Email'];
+        $email->send($email->buildMessage($params, $context));
     }
 }
