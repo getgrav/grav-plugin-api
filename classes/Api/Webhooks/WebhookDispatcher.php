@@ -9,20 +9,38 @@ use Grav\Common\HTTP\Response;
 class WebhookDispatcher
 {
     /**
-     * Ranges that PHP's FILTER_FLAG_NO_PRIV_RANGE / NO_RES_RANGE accept as
-     * public but that are not globally routable, and commonly carry internal
-     * infrastructure. Checked on top of those flags, never instead of them.
+     * Ranges a webhook may never target. The list is complete on its own and
+     * does not lean on PHP's FILTER_FLAG_NO_PRIV_RANGE / NO_RES_RANGE, whose
+     * coverage differs between PHP builds; those flags still run first as a
+     * second opinion.
      */
     private const NON_ROUTABLE_RANGES = [
+        '0.0.0.0/8',        // "This network"
+        '10.0.0.0/8',       // Private (RFC 1918)
         '100.64.0.0/10',    // Carrier-grade NAT (RFC 6598); also Tailscale
+        '127.0.0.0/8',      // Loopback
+        '169.254.0.0/16',   // Link-local, including cloud metadata endpoints
+        '172.16.0.0/12',    // Private (RFC 1918)
         '192.0.0.0/24',     // IETF protocol assignments (RFC 6890)
-        '198.18.0.0/15',    // Benchmarking (RFC 2544)
         '192.0.2.0/24',     // TEST-NET-1 documentation (RFC 5737)
+        '192.88.99.0/24',   // 6to4 relay anycast (RFC 7526)
+        '192.168.0.0/16',   // Private (RFC 1918)
+        '198.18.0.0/15',    // Benchmarking (RFC 2544)
         '198.51.100.0/24',  // TEST-NET-2 documentation (RFC 5737)
         '203.0.113.0/24',   // TEST-NET-3 documentation (RFC 5737)
+        '224.0.0.0/4',      // Multicast
+        '240.0.0.0/4',      // Reserved, including limited broadcast
+        '::/96',            // Unspecified, loopback, IPv4-compatible
+        '::ffff:0:0:0/96',  // IPv4-translated (RFC 2765)
         '64:ff9b::/96',     // NAT64 well-known prefix (RFC 6052)
         '64:ff9b:1::/48',   // NAT64 local-use prefix (RFC 8215)
+        '100::/64',         // Discard-only (RFC 6666)
+        '2001::/23',        // IETF protocol assignments, incl. Teredo (RFC 2928)
         '2001:db8::/32',    // IPv6 documentation (RFC 3849)
+        'fc00::/7',         // Unique local
+        'fe80::/10',        // Link-local
+        'fec0::/10',        // Site-local (deprecated, still routed on some networks)
+        'ff00::/8',         // Multicast
     ];
 
     /**
@@ -402,17 +420,26 @@ class WebhookDispatcher
 
     /**
      * Whether a literal IP address sits outside every private and reserved
-     * range (loopback, RFC1918, link-local, etc.).
+     * range (loopback, RFC1918, link-local, etc.). An IPv4 address carried in
+     * an IPv6 literal (IPv4-mapped, or 6to4) is judged as that IPv4 address,
+     * since that is where the connection lands.
      */
     private static function ipIsPublic(string $ip): bool
     {
+        $packed = @inet_pton($ip);
+        if ($packed === false) {
+            return false;
+        }
+
+        $embedded = self::embeddedIpv4($packed);
+        if ($embedded !== null) {
+            return self::ipIsPublic($embedded);
+        }
+
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
             return false;
         }
 
-        // PHP's reserved-range flags miss several ranges that are not globally
-        // routable and routinely carry internal infrastructure. Reaching these
-        // needs no DNS trickery at all, just an ordinary record pointing at one.
         foreach (self::NON_ROUTABLE_RANGES as $range) {
             if (self::ipInCidr($ip, $range)) {
                 return false;
@@ -420,6 +447,29 @@ class WebhookDispatcher
         }
 
         return true;
+    }
+
+    /**
+     * The IPv4 address inside an IPv4-mapped (::ffff:a.b.c.d) or 6to4
+     * (2002:aabb:ccdd::/48) IPv6 address, in dotted form, or null for any
+     * other address. Other formats that embed IPv4 are refused outright by
+     * NON_ROUTABLE_RANGES.
+     */
+    private static function embeddedIpv4(string $packed): ?string
+    {
+        if (strlen($packed) !== 16) {
+            return null;
+        }
+
+        if (strncmp($packed, str_repeat("\0", 10) . "\xff\xff", 12) === 0) {
+            return (string) inet_ntop(substr($packed, 12, 4));
+        }
+
+        if (strncmp($packed, "\x20\x02", 2) === 0) {
+            return (string) inet_ntop(substr($packed, 2, 4));
+        }
+
+        return null;
     }
 
     /**

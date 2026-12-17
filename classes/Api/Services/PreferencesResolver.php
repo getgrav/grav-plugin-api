@@ -38,8 +38,8 @@ class PreferencesResolver
     private const VALID_FONT_SIZE = ['small', 'normal', 'large', 'xlarge'];
     private const VALID_EDITOR_MODE = ['normal', 'expert'];
     private const VALID_EDITOR_KEYMAP = ['default', 'vim'];
-    /** Markdown editor typeface: monospace (the default) or prose, the admin's own sans face at a reading size (admin2#243). */
-    private const VALID_EDITOR_FONT = ['mono', 'prose'];
+    /** Markdown editor typeface: monospace (the default) or prose, the admin's own sans face at a reading size, in a centred column or the full editor width (admin2#243). */
+    private const VALID_EDITOR_FONT = ['mono', 'prose', 'prose-wide'];
     private const VALID_LOGO_MODE = ['default', 'text', 'custom'];
     private const LOGO_HEIGHT_MIN = 16;
     private const LOGO_HEIGHT_MAX = 44;

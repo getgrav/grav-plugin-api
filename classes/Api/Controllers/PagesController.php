@@ -819,6 +819,7 @@ class PagesController extends AbstractApiController
             }
 
             $this->authorizePageAction($request, $parent, 'create', self::PERMISSION_WRITE);
+            $this->guardPagePermissions($request, null, is_array($header) ? ($header['permissions'] ?? null) : null);
 
             // A page whose folder starts with `_` is a module whichever `kind`
             // asked for it. A module whose template doesn't exist is still
@@ -1282,7 +1283,8 @@ class PagesController extends AbstractApiController
 
             if (array_key_exists('header', $body)) {
                 $incoming = (array) $body['header'];
-                $displayTemplate = $this->headerToArray($page->header())['template'] ?? null;
+                $current = $this->headerToArray($page->header());
+                $displayTemplate = $current['template'] ?? null;
                 if (($body['header_mode'] ?? null) === 'replace') {
                     // Expert (raw-frontmatter) mode sends the COMPLETE header, so
                     // replace it wholesale. Merging would preserve keys the user
@@ -1294,10 +1296,10 @@ class PagesController extends AbstractApiController
                     // Normal mode sends a partial header (blueprint-field deltas),
                     // so merge over the existing header; a null value signals
                     // removal of that key (toggleable fields, staged deletions).
-                    $existing = $this->headerToArray($page->header());
-                    $merged = $this->mergePatch($existing, $incoming);
+                    $merged = $this->mergePatch($current, $incoming);
                     $merged = $this->stripNullValues($merged);
                 }
+                $this->guardPagePermissions($request, $current['permissions'] ?? null, $merged['permissions'] ?? null);
                 // Only a `template` header this request sets or changes is
                 // reported, so a module that already has one doesn't repeat
                 // the warning on every save.
@@ -1857,7 +1859,21 @@ class PagesController extends AbstractApiController
 
             $title = $body['title'] ?? $page->title();
             $content = $body['content'] ?? $page->rawMarkdown();
-            $header = $body['header'] ?? $this->headerToArray($page->header());
+            $sourceHeader = $this->headerToArray($page->header());
+            $header = $body['header'] ?? $sourceHeader;
+
+            // The new translation starts with the rules of the page it is made
+            // from. Only a caller who may manage page permissions can give it
+            // different ones; a header sent without them keeps the source's.
+            if (is_array($header) && !array_key_exists('permissions', $header)
+                && isset($sourceHeader['permissions']) && !$this->canManagePagePermissions($request)) {
+                $header['permissions'] = $sourceHeader['permissions'];
+            }
+            $this->guardPagePermissions(
+                $request,
+                $sourceHeader['permissions'] ?? null,
+                is_array($header) ? ($header['permissions'] ?? null) : null,
+            );
 
             // Ensure title is set, and back-fill blueprint defaults underneath so a
             // minimal explicit header still gets the template's `default:` values
@@ -2173,6 +2189,16 @@ class PagesController extends AbstractApiController
             // should apply the same guards. (GHSA-w94c-jmg4-w4c9)
             $this->guardTwigContent($request, $targetPage, $sourceHeader);
             $sourceHeader = $this->demoSafeHeader($request, $sourceHeader);
+
+            // Each translation keeps its own rules unless the caller may manage
+            // page permissions: syncing content is not a way to change them.
+            if (!$this->canManagePagePermissions($request)) {
+                $targetPermissions = $this->headerToArray($targetPage->header())['permissions'] ?? null;
+                unset($sourceHeader['permissions']);
+                if ($targetPermissions !== null) {
+                    $sourceHeader['permissions'] = $targetPermissions;
+                }
+            }
 
             // Overwrite the target with source data
             $targetPage->header((object) $sourceHeader);
@@ -4866,6 +4892,62 @@ class PagesController extends AbstractApiController
      * `admin.pages` hierarchy so granting `admin.pages` does NOT implicitly
      * grant twig-toggle (the Flex ACL walks parent prefixes).
      */
+    /**
+     * Refuse a write that changes a page's own rules (`header.permissions`)
+     * unless the caller may manage them (canManagePagePermissions()).
+     *
+     * Editing a page is not the same as managing who may edit it: the Page
+     * Permissions section is gated in the blueprint, and the same gate applies
+     * here, whichever endpoint or header mode the change arrives through. A
+     * write that leaves the rules as they are passes, so a full header sent
+     * back unchanged (Expert mode, translate) keeps working.
+     *
+     * @param mixed $before the page's rules before the write, null for none
+     * @param mixed $after  the rules the write would leave, null for none
+     */
+    private function guardPagePermissions(ServerRequestInterface $request, mixed $before, mixed $after): void
+    {
+        if (self::normalizePagePermissions($before) === self::normalizePagePermissions($after)) {
+            return;
+        }
+
+        if ($this->canManagePagePermissions($request)) {
+            return;
+        }
+
+        throw new ForbiddenException('Changing page permissions requires configuration access.');
+    }
+
+    /**
+     * A page's rules in a form two copies can be compared in: empty values
+     * dropped (as a save drops them) and map keys sorted.
+     */
+    private static function normalizePagePermissions(mixed $value): mixed
+    {
+        if (is_object($value)) {
+            $value = (array) $value;
+        }
+        if (!is_array($value)) {
+            return $value === '' ? null : $value;
+        }
+
+        $isList = array_is_list($value);
+        $normalized = [];
+        foreach ($value as $key => $item) {
+            $item = self::normalizePagePermissions($item);
+            if ($item !== null && $item !== []) {
+                $normalized[$key] = $item;
+            }
+        }
+        if ($isList) {
+            $normalized = array_values($normalized);
+        } else {
+            ksort($normalized);
+        }
+
+        return $normalized === [] ? null : $normalized;
+    }
+
     private function guardTwigContent(ServerRequestInterface $request, ?PageInterface $existingPage, array $incomingHeader): void
     {
         $user = $this->getUser($request);

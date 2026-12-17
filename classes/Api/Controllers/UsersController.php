@@ -27,6 +27,7 @@ use Grav\Plugin\Api\PermissionResolver;
 use Grav\Plugin\Api\Response\ApiResponse;
 use Grav\Plugin\Api\Serializers\UserSerializer;
 use Grav\Plugin\Api\Services\PasswordPolicyService;
+use Grav\Plugin\Api\Services\ThumbnailService;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use RocketTheme\Toolbox\Event\Event;
@@ -34,6 +35,8 @@ use RocketTheme\Toolbox\Event\Event;
 class UsersController extends AbstractApiController
 {
     use FlexBackend;
+    use ResolvesAdminBaseUrl;
+    use SendsPasswordResetEmail;
 
     /** 8 MB cap — a profile avatar shouldn't be anywhere near this. */
     private const AVATAR_MAX_SIZE = 8_388_608;
@@ -325,7 +328,7 @@ class UsersController extends AbstractApiController
 
         $user = $this->getUser($request);
         $event = $this->fireEvent('onApiUserListRowActions', [
-            'actions' => [],
+            'actions' => $this->builtInRowActions(),
             'user' => $user,
         ]);
 
@@ -442,7 +445,7 @@ class UsersController extends AbstractApiController
         // simply absent here — indistinguishable from an unknown id (404), so we
         // never leak which actions exist to an unauthorized caller.
         $event = $this->fireEvent('onApiUserListRowActions', [
-            'actions' => [],
+            'actions' => $this->builtInRowActions(),
             'user' => $currentUser,
         ]);
         $declared = null;
@@ -454,6 +457,13 @@ class UsersController extends AbstractApiController
         }
         if ($declared === null) {
             throw new NotFoundException("Row action '{$id}' is not available.");
+        }
+
+        // The API's own actions run here rather than through a plugin handler.
+        if (($declared['plugin'] ?? '') === 'api') {
+            return ApiResponse::create(
+                $this->runBuiltInRowAction($declared, $target, $body, $request),
+            );
         }
 
         try {
@@ -482,6 +492,128 @@ class UsersController extends AbstractApiController
         return ApiResponse::create(
             $this->sanitizeActionResult($result['result'] ?? null, $request),
         );
+    }
+
+    /**
+     * Row actions the API itself provides, seeded into onApiUserListRowActions
+     * so plugins can still remove or reorder them like any other action.
+     *
+     * "Send password reset" only appears when the Email plugin can send mail.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function builtInRowActions(): array
+    {
+        if (!$this->canSendEmail()) {
+            return [];
+        }
+
+        $language = $this->grav['language'];
+
+        return [[
+            'id'        => 'api-password-reset',
+            'plugin'    => 'api',
+            'label'     => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_LABEL'),
+            'icon'      => 'fa-key',
+            'action'    => 'password-reset',
+            'confirm'   => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_CONFIRM'),
+            'priority'  => 8,
+            'authorize' => 'api.users.write',
+        ]];
+    }
+
+    /**
+     * Run one of the API's own row actions against an account. The caller has
+     * already passed api.users.read, the action's own `authorize`, and the
+     * guard that keeps non-super callers off super-admin accounts.
+     *
+     * @param array<string, mixed> $declared
+     * @param array<string, mixed> $body
+     * @return array<string, string>
+     */
+    private function runBuiltInRowAction(array $declared, UserInterface $target, array $body, ServerRequestInterface $request): array
+    {
+        return match ($declared['id']) {
+            'api-password-reset' => $this->sendPasswordResetFor($target, $body, $request),
+            default => throw new NotFoundException("Row action '{$declared['id']}' is not available."),
+        };
+    }
+
+    /**
+     * Email an account a link to choose a new password, the same email the
+     * account would get from "Forgot password". An account that can sign in to
+     * Admin2 gets the Admin2 reset page; any other account gets the site's
+     * reset page from the Login plugin, when the site has one. The current
+     * password keeps working until the new one is set.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, string>
+     */
+    private function sendPasswordResetFor(UserInterface $target, array $body, ServerRequestInterface $request): array
+    {
+        $language = $this->grav['language'];
+        $email = (string) $target->get('email', '');
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['status' => 'error', 'message' => (string) $language->translate(['PLUGIN_API.SEND_PASSWORD_RESET_NO_EMAIL', $target->username])];
+        }
+        if (!$this->canSendEmail()) {
+            return ['status' => 'error', 'message' => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_NO_MAILER')];
+        }
+        if ($this->trustedHostRequiredButMissing()) {
+            return ['status' => 'error', 'message' => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_NO_HOST')];
+        }
+
+        // Share the Login plugin's reset limit with the account's own
+        // "Forgot password" requests, so the button can't flood an inbox.
+        $login = $this->grav['login'] ?? null;
+        if (is_object($login) && method_exists($login, 'getRateLimiter')) {
+            $rateLimiter = $login->getRateLimiter('pw_resets');
+            $rateLimiter->registerRateLimitedAction((string) $target->username);
+            if ($rateLimiter->isRateLimited((string) $target->username)) {
+                return ['status' => 'error', 'message' => (string) $language->translate(['PLUGIN_API.SEND_PASSWORD_RESET_LIMITED', $rateLimiter->getInterval()])];
+            }
+        }
+
+        $token = $this->issueResetToken($target);
+
+        try {
+            $siteReset = !$this->canSignInToAdmin($target)
+                && is_object($login) && method_exists($login, 'getRoute') && $login->getRoute('reset')
+                && class_exists(\Grav\Plugin\Login\Email::class);
+
+            if ($siteReset) {
+                \Grav\Plugin\Login\Email::sendResetPasswordEmail($target, $this->getUser($request));
+            } elseif (!$this->sendAdminNextResetEmail(
+                $target,
+                $token,
+                $body['admin_base_url'] ?? null,
+                // The Referer here is the account's own page, not the Admin2
+                // root, so only the URL Admin2 sends or the site's own counts.
+                $request->withoutHeader('Referer')->withoutHeader('Origin'),
+            )) {
+                return ['status' => 'error', 'message' => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_NO_HOST')];
+            }
+        } catch (\Throwable $e) {
+            $this->grav['log']->error('api.users: password reset email failed for ' . $target->username . ': ' . $e->getMessage());
+
+            return ['status' => 'error', 'message' => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_FAILED')];
+        }
+
+        return ['status' => 'success', 'message' => (string) $language->translate(['PLUGIN_API.SEND_PASSWORD_RESET_SENT', $email])];
+    }
+
+    private function canSendEmail(): bool
+    {
+        return isset($this->grav['Email']) && !empty($this->config->get('plugins.email.from'));
+    }
+
+    /** Whether the account can sign in to Admin2, read from its stored access and groups. */
+    private function canSignInToAdmin(UserInterface $target): bool
+    {
+        return $this->targetIsSuper($target)
+            || $this->hasPermission($target, 'admin.login')
+            || $this->hasPermission($target, 'api.access');
     }
 
     /**
@@ -967,19 +1099,7 @@ class UsersController extends AbstractApiController
 
         $username = $body['username'];
 
-        // Validate username format. Delegate the character rules to the core
-        // helper (Grav\Common\User\DataUser\User::isValidUsername) so the API
-        // accepts exactly what admin-classic does: anything except path
-        // traversal (`..`), a leading dot and the filesystem-dangerous
-        // characters \ / ? * : ; { } and line breaks. Keep a 3-64 length
-        // bound for a friendlier message and to match the admin-next UI hint.
-        $length = mb_strlen((string) $username);
-        if ($length < 3 || $length > 64 || str_contains((string) $username, "\0") || !DataUser::isValidUsername((string) $username)) {
-            throw new ValidationException(
-                'Invalid username format.',
-                [['field' => 'username', 'message' => 'Username must be 3-64 characters, cannot start with a period or contain "..", and cannot contain \\ / ? * : ; { } or a line break.']],
-            );
-        }
+        $this->assertValidNewUsername((string) $username);
 
         /** @var UserCollectionInterface $accounts */
         $accounts = $this->grav['accounts'];
@@ -1637,6 +1757,9 @@ class UsersController extends AbstractApiController
         // account given the same username.
         (new ApiKeyManager())->revokeAllFor($username);
 
+        // So does its avatar.
+        $this->removeAvatarFiles($user->get('avatar'));
+
         $this->fireEvent('onApiUserDeleted', ['username' => $username]);
 
         return ApiResponse::noContent(
@@ -1715,6 +1838,7 @@ class UsersController extends AbstractApiController
         $relativePath = $relativeBase . '/avatars/' . $filename;
 
         // Update user's avatar reference
+        $previous = $user->get('avatar');
         $user->set('avatar', [
             $relativePath => [
                 'name' => $filename,
@@ -1724,6 +1848,9 @@ class UsersController extends AbstractApiController
             ],
         ]);
         $user->save();
+
+        // The replaced avatar is no longer referenced by the account.
+        $this->removeAvatarFiles($previous, $filepath);
 
         return ApiResponse::create(
             $this->serializeUser($user),
@@ -1750,19 +1877,7 @@ class UsersController extends AbstractApiController
         // Sibling gap found alongside GHSA-985r-mpj8-5rqw.
         $this->requireNotSuperTarget($request, $user);
 
-        // Delete avatar file(s). The path comes from the account file, so only a
-        // file inside the avatars folder is removed, never one it points at elsewhere.
-        $avatar = $user->get('avatar');
-        if (is_array($avatar)) {
-            foreach ($avatar as $entry) {
-                if (is_array($entry)) {
-                    $filePath = UserSerializer::storedAvatarFile($entry['path'] ?? null, 'account://avatars');
-                    if ($filePath !== null) {
-                        @unlink($filePath);
-                    }
-                }
-            }
-        }
+        $this->removeAvatarFiles($user->get('avatar'));
 
         $user->set('avatar', []);
         $user->save();
@@ -1772,6 +1887,38 @@ class UsersController extends AbstractApiController
             200,
             $this->invalidationHeaders(['users:update:' . $username]),
         );
+    }
+
+    /**
+     * Remove the files of an account's stored avatar entries, with their cached
+     * thumbnails (served publicly by the thumbnail route, which would otherwise
+     * keep answering for an image that is gone). The paths come from the account
+     * file, so only a file inside the avatars folder is removed, never one an
+     * entry points at elsewhere.
+     *
+     * @param mixed       $avatar The account's `avatar` value.
+     * @param string|null $keep   A file to leave in place (the avatar just stored).
+     */
+    private function removeAvatarFiles(mixed $avatar, ?string $keep = null): void
+    {
+        if (!is_array($avatar)) {
+            return;
+        }
+
+        $thumbnails = null;
+        $keep = $keep !== null ? (realpath($keep) ?: $keep) : null;
+        foreach ($avatar as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $filePath = UserSerializer::storedAvatarFile($entry['path'] ?? null, 'account://avatars');
+            if ($filePath === null || $filePath === $keep) {
+                continue;
+            }
+            $thumbnails ??= ThumbnailService::forGrav($this->grav, UserSerializer::AVATAR_THUMB_SIZE);
+            $thumbnails->forget($filePath);
+            @unlink($filePath);
+        }
     }
 
     /**

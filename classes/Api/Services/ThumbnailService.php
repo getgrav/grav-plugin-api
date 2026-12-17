@@ -169,6 +169,23 @@ class ThumbnailService
     }
 
     /**
+     * Remove the cached thumbnail of a source image at this service's size,
+     * along with its pending record. Call it while the source still exists:
+     * the thumbnail's name is derived from the source's path and mtime, so
+     * once the source is gone the name can no longer be worked out.
+     */
+    public function forget(string $sourcePath): void
+    {
+        $filename = $this->getThumbnailFilename($sourcePath);
+        if ($filename === null) {
+            return;
+        }
+
+        @unlink($this->cacheDir . '/' . $filename);
+        @unlink($this->pendingPath($filename));
+    }
+
+    /**
      * Absolute path of a cached thumbnail by its filename, or null when the
      * name isn't a thumbnail filename or the file isn't there.
      */

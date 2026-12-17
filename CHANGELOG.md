@@ -1,10 +1,29 @@
-# v1.1.41
-## 12/14/2026
+# v1.1.42
+## 12/17/2026
 
 1. [](#new)
+    * Users have a **Send Password Reset** action, next to Clear login lockout and Sign out everywhere, that emails the account the same reset link "Forgot password" would. An account that can sign in to Admin2 gets the Admin2 reset page, any other account gets the site's reset page from the Login plugin. It needs user write access, shares the Login plugin's reset limit, and only appears once the Email plugin can send mail
     * New `onApiTranslationSources` event: a plugin can add strings that don't live in a language file to its own entry in the Translations section, where they can be overridden, reverted and AI translated like any other string (Flex Objects uses it for collection labels)
     * `onApiSidebarItems` passes the signed-in user's admin language chain as `languages`, for plugins that translate their own sidebar labels
-    * The permission group of a Flex collection and the collection names in a "can't delete while other items point to it" message are shown in the admin language, using the collection title's translation (Grav 2.2.46)
+    * The permission group of a Flex collection and the collection names in a "can't delete while other items point to it" message are shown in the admin language, using the collection title's translation (Grav 2.2.47)
+1. [](#bugfix)
+    * Reset and invitation emails include the Admin2 route when the link falls back to the site's own URL, so they open Admin2's page instead of a missing one at the site root
+
+# v1.1.41
+## 12/16/2026
+
+1. [](#new)
+    * Uploaded JPEG, PNG, WebP and AVIF images can be capped at a maximum long edge on the server (`upload_resize`, off by default with 2560 pixels pre-filled) for page, site and Flex object media, leaving GIFs and animated images alone and keeping the original whenever the resize can't run or comes out larger [#42](https://github.com/getgrav/grav-plugin-api/issues/42)
+1. [](#improved)
+    * The `editorFont` preference accepts `prose-wide`, the prose font using the full width of the Markdown editor [admin2#243](https://github.com/getgrav/grav-plugin-admin2/issues/243)
+1. [](#bugfix)
+    * Blueprint file uploads and deletes in `user/data/`, where plugins keep their records and databases, are limited to image files unless the account is a super admin, and deletes no longer remove hidden files such as `.htaccess`
+    * A user's `twofa_enabled` reads as on only when the account also has a 2FA secret, so Admin2 shows 2FA as off, and offers to set it up, for an account that was saved as on without one and never asked for a code [login#361](https://github.com/getgrav/grav-plugin-login/issues/361)
+    * An upload link counts every file it stored, so a batch where a later file is refused no longer frees the slots of the files stored before it. Thanks [@sableproof](https://github.com/sableproof)
+    * Webhook targets are checked the same way on every PHP version, including IPv4 addresses written as IPv6, so a webhook can't point at the server's own or internal addresses on PHP builds whose address filter misses those forms. Thanks [@3situNan](https://github.com/3situNan)
+    * Saving, creating, translating and syncing a page changes its own permissions (`permissions:` in its frontmatter) only for a super administrator or an account with configuration access, the same rule that shows the Page Permissions section; a save that sends them back unchanged, as Expert mode does, still works, and a sync keeps the target translation's own permissions
+    * A new username can't start or end with a space or contain a control character, `#` or `%`, which a URL changes on the way, so every account keeps an address of its own. Applies to new users, invitations and first-run setup. Thanks [@iambuvanesh](https://github.com/iambuvanesh)
+    * Removing or replacing an avatar, or deleting an account, also removes the old avatar file and its cached thumbnail. Thanks [@iambuvanesh](https://github.com/iambuvanesh)
 
 # v1.1.40
 ## 12/13/2026

@@ -11,6 +11,9 @@ use Grav\Plugin\Api\Services\PathContainment;
 
 class UserSerializer implements SerializerInterface
 {
+    /** Longest edge, in pixels, of the thumbnail an avatar is served as. */
+    public const AVATAR_THUMB_SIZE = 200;
+
     public function serialize(object $resource, array $options = []): array
     {
         /** @var UserInterface $resource */
@@ -30,7 +33,8 @@ class UserSerializer implements SerializerInterface
                 'is_string',
             )),
             'avatar_url' => self::resolveAvatarUrl($resource),
-            'twofa_enabled' => (bool) $resource->get('twofa_enabled', false),
+            // On only with a secret to check codes against: without one, sign-in never asks for a code.
+            'twofa_enabled' => (bool) $resource->get('twofa_enabled', false) && (string) $resource->get('twofa_secret', '') !== '',
             'twofa_secret' => $resource->get('twofa_secret') ? true : false,
             // How many passkeys the account holds (the list: GET /users/{u}/passkeys).
             'passkeys' => count(array_filter((array) $resource->get('passkeys', []), 'is_array')),
@@ -105,7 +109,7 @@ class UserSerializer implements SerializerInterface
 
     private static function thumbnailUrl(string $filePath): ?string
     {
-        $thumbService = \Grav\Plugin\Api\Services\ThumbnailService::forGrav(\Grav\Common\Grav::instance(), 200);
+        $thumbService = \Grav\Plugin\Api\Services\ThumbnailService::forGrav(\Grav\Common\Grav::instance(), self::AVATAR_THUMB_SIZE);
         $filename = $thumbService->thumbnailFilename($filePath);
         if (!$filename) {
             return null;

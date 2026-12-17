@@ -147,6 +147,20 @@ class UserSerializerTest extends TestCase
         self::assertSame('Bob Example', $payload['fullname']);
     }
 
+    #[Test]
+    public function twofa_enabled_without_a_secret_is_reported_as_off(): void
+    {
+        $serializer = new UserSerializer();
+
+        $halfOn = $serializer->serialize($this->flexUser('carol', ['twofa_enabled' => true], null));
+        self::assertFalse($halfOn['twofa_enabled']);
+        self::assertFalse($halfOn['twofa_secret']);
+
+        $on = $serializer->serialize($this->flexUser('dave', ['twofa_enabled' => true, 'twofa_secret' => 'JBSWY3DPEHPK3PXP'], null));
+        self::assertTrue($on['twofa_enabled']);
+        self::assertTrue($on['twofa_secret']);
+    }
+
     private function apiConfig(): Config
     {
         return new Config([

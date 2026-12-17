@@ -85,8 +85,12 @@ trait ResolvesAdminBaseUrl
             }
         }
 
-        // Last resort: Grav's own root URL — never attacker-controlled.
-        return $serverUrl;
+        // Last resort: Grav's own root URL plus the Admin2 route, never
+        // attacker-controlled. Every link built on this base (reset, invite)
+        // is an Admin2 page, so the route has to be part of it.
+        $route = '/' . trim((string) $this->config->get('plugins.admin2.route', '/admin'), '/');
+
+        return $serverUrl . ($route === '/' ? '' : $route);
     }
 
     /**

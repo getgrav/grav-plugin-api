@@ -23,6 +23,7 @@ use Psr\Http\Message\ServerRequestInterface;
 class AuthController extends AbstractApiController
 {
     use ResolvesAdminBaseUrl;
+    use SendsPasswordResetEmail;
 
     public function token(ServerRequestInterface $request): ResponseInterface
     {
@@ -550,19 +551,7 @@ class AuthController extends AbstractApiController
             );
         }
 
-        try {
-            $randomBytes = random_bytes(16);
-        } catch (\Exception) {
-            $randomBytes = (string) mt_rand();
-        }
-
-        $token = md5(uniqid($randomBytes, true));
-        $expire = time() + 86400; // 24 hours
-
-        // Same storage format as the login plugin's Controller::taskForgot,
-        // so the reset token is compatible with either admin or site flows.
-        $user->set('reset', $token . '::' . $expire);
-        $user->save();
+        $token = $this->issueResetToken($user);
 
         try {
             $this->sendAdminNextResetEmail($user, $token, $body['admin_base_url'] ?? null, $request);
@@ -572,67 +561,6 @@ class AuthController extends AbstractApiController
         }
 
         return $neutralResponse;
-    }
-
-    /**
-     * Send the admin-next password reset email. Self-contained: builds the
-     * admin-next reset URL (pointing at its own /reset route, not the Grav
-     * frontend login plugin's /reset_password page) and renders via the
-     * API plugin's own template so the reset loop never leaves the admin UI.
-     */
-    private function sendAdminNextResetEmail(
-        UserInterface $user,
-        string $token,
-        mixed $clientBaseUrl,
-        ServerRequestInterface $request,
-    ): void {
-        if (!isset($this->grav['Email'])) {
-            throw new \RuntimeException('Email service not available.');
-        }
-
-        // With require_trusted_host on but no Site Host or Custom Base URL set, the
-        // link would be built from the request `Host` and could be pointed at an
-        // attacker. Hold it back rather than mail a spoofable token, matching the
-        // Login plugin's own send paths (GHSA-262p-56vv-7v5r). Return silently so
-        // the neutral forgot-password response cannot be used to enumerate accounts.
-        if ($this->trustedHostRequiredButMissing()) {
-            $this->grav['log']->error('api.auth: password reset email withheld — require_trusted_host is on but neither plugins.login.site_host nor system.custom_base_url is set.');
-
-            return;
-        }
-
-        $adminBase = $this->resolveAdminBaseUrl($clientBaseUrl, $request);
-
-        $resetLink = rtrim($adminBase, '/')
-            . '/reset?user=' . rawurlencode((string) $user->username)
-            . '&token=' . rawurlencode($token);
-
-        $cfg = $this->grav['config'];
-        $siteHost = (string) ($cfg->get('plugins.login.site_host') ?: ($this->grav['uri']->host() ?? ''));
-
-        $context = [
-            'reset_link' => $resetLink,
-            'user'       => $user,
-            'site_name'  => $cfg->get('site.title', 'Website'),
-            'site_host'  => $siteHost,
-            'author'     => $cfg->get('site.author.name', ''),
-        ];
-
-        $params = [
-            'to'   => $user->email,
-            'body' => [
-                [
-                    'content_type' => 'text/html',
-                    'template'     => 'emails/api/reset-password.html.twig',
-                    'body'         => '',
-                ],
-            ],
-        ];
-
-        /** @var \Grav\Plugin\Email\Email $email */
-        $email = $this->grav['Email'];
-        $message = $email->buildMessage($params, $context);
-        $email->send($message);
     }
 
     /**

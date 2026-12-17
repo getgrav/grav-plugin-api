@@ -548,7 +548,7 @@ class BlueprintController extends AbstractApiController
     /**
      * The label of the permission group Flex generates for a short-form collection (`flex.<type>`), which is the
      * collection's title as the blueprint writes it: the title in the admin language (its `FLEX_<TYPE>.TITLE`
-     * translation, Grav 2.2.46+), as the directory title is shown everywhere else. Resolved here rather than when
+     * translation, Grav 2.2.47+), as the directory title is shown everywhere else. Resolved here rather than when
      * the permissions are registered, so the registry never holds one language. Null for every other action, and for
      * a group whose label isn't the collection title.
      */
@@ -882,9 +882,8 @@ class BlueprintController extends AbstractApiController
         // unlocking the section: a bare isSuperAdmin() let a scoped key minted on
         // a super-admin account edit page permissions without carrying admin.super
         // (or api.config) in its scopes at all (GHSA-mcx6-4rvg-7r8v).
-        $canManagePermissions = $user !== null
-            && ($this->isSuperWithinScope($request)
-                || $this->hasPermissionWithinScope($request, 'api.config'));
+        // Page writes apply the same check (see canManagePagePermissions()).
+        $canManagePermissions = $user !== null && $this->canManagePagePermissions($request);
 
         if (isset($securityFields['_admin'])) {
             if ($canManagePermissions) {

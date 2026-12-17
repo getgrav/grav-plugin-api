@@ -9,6 +9,7 @@ use Grav\Common\Data\Blueprint;
 use Grav\Common\Data\Validation;
 use Grav\Common\Grav;
 use Grav\Common\Page\Interfaces\PageInterface;
+use Grav\Common\User\DataUser\User as DataUser;
 use Grav\Common\User\Interfaces\UserInterface;
 use Grav\Common\Utils;
 use Grav\Plugin\Api\Auth\JwtAuthenticator;
@@ -456,6 +457,21 @@ abstract class AbstractApiController
     {
         return $this->hasPermission($this->getUser($request), $permission)
             && $this->scopeAllows($request, $permission);
+    }
+
+    /**
+     * Whether the caller may manage a page's own rules (`header.permissions`).
+     *
+     * The API form of the `security@: {or: [admin.super, admin.configuration.pages]}`
+     * gate on the Page Permissions section of the page Security tab. Both the
+     * blueprint served to the editor and every page write check this, so what
+     * the editor shows and what a save may change always agree.
+     */
+    protected function canManagePagePermissions(ServerRequestInterface $request): bool
+    {
+        return $this->getUser($request) !== null
+            && ($this->isSuperWithinScope($request)
+                || $this->hasPermissionWithinScope($request, 'api.config'));
     }
 
     /**
@@ -1321,6 +1337,34 @@ abstract class AbstractApiController
         $base = $this->config->get('plugins.api.route', '/api');
         $prefix = $this->config->get('plugins.api.version_prefix', 'v1');
         return '/' . trim($base, '/') . '/' . $prefix;
+    }
+
+    /**
+     * Validate the username for a new account (user create, invitation accept,
+     * first-run setup). The character rules come from the core helper
+     * (Grav\Common\User\DataUser\User::isValidUsername), so the API accepts
+     * what admin-classic does: anything except path traversal (`..`), a leading
+     * dot and \ / ? * : ; { } or a line break. On top of that, a username has
+     * to survive a round trip through a URL path unchanged, since the account
+     * is addressed as /users/{username}: no leading or trailing whitespace, no
+     * control characters, and no `#` or `%`. A URL parser drops trailing
+     * spaces, tabs and anything after `#`, and the router decodes `%xx`, so
+     * such a name would address a different account. The 3-64 length bound
+     * gives a friendlier message and matches the admin-next UI hint.
+     */
+    protected function assertValidNewUsername(string $username): void
+    {
+        $length = mb_strlen($username);
+        if (
+            $length < 3 || $length > 64
+            || !DataUser::isValidUsername($username)
+            || preg_match('/^[\s\p{Z}]|[\s\p{Z}]$|[\p{Cc}#%]/u', $username) !== 0
+        ) {
+            throw new ValidationException(
+                'Invalid username format.',
+                [['field' => 'username', 'message' => 'Username must be 3-64 characters, cannot start with a period or contain "..", cannot start or end with a space, and cannot contain \\ / ? * : ; { } # % or a control character.']],
+            );
+        }
     }
 
     /**
