@@ -1430,9 +1430,33 @@ Site media folder operations (`POST /media/folders`, `POST /media/folders/rename
 
 | Event | When | Event Data |
 |-------|------|------------|
-| `onApiSidebarItems` | Sidebar items are collected via `GET /sidebar/items` | `items` (array, modifiable), `user` (UserInterface) |
+| `onApiSidebarItems` | Sidebar items are collected via `GET /sidebar/items` | `items` (array, modifiable), `user` (UserInterface), `languages` (the user's admin language chain, e.g. `['fr', 'en', 'en-US']`, for labels the plugin resolves itself) |
 | `onApiPluginPageInfo` | Plugin page definition requested via `GET /gpm/plugins/{slug}/page` | `plugin` (string), `definition` (array\|null, modifiable), `user` (UserInterface) |
 | `onApiDashboardWidgets` | Widget registry is collected via `GET /dashboard/widgets` | `widgets` (array, modifiable), `user` (UserInterface) |
+
+### Translation Events
+
+| Event | When | Event Data |
+|-------|------|------------|
+| `onApiTranslationSources` | Once per request, when the Translations section's source index is read | `contributions` (array, modifiable) |
+
+**Contribute strings that aren't in a language file** (labels derived from your plugin's own blueprints, for example). They appear in Admin2's Translations section under your plugin, with one namespace per first key segment, and work like strings from your plugin's language files: overrides, the "shipped" value next to an override, reverting an override equal to the shipped text, and AI translation. They never enter Grav's runtime dictionary or `GET /translations/{lang}`, so your plugin keeps its own fallback text and should look the key up first (`$grav['language']->translate()`), using it only when the site has saved an override.
+
+```php
+public function onApiTranslationSources(Event $event): void
+{
+    $list = $event['contributions'];
+    $list[] = [
+        'provider' => 'plugin:my-plugin',      // your plugin's own provider id
+        'fingerprint' => $this->fingerprint(), // cheap (mtimes), changes when the strings can change
+        // An array, or a callable returning one: it runs only when the cached index is stale.
+        'strings' => fn (): array => ['en' => ['MY_PLUGIN.WIDGET.TITLE' => 'Widget']],
+    ];
+    $event['contributions'] = $list;
+}
+```
+
+The provider must be `plugin:<slug>` of an installed plugin; it is created when the plugin ships no language files. Keys must be uppercase and dotted (`MY_PLUGIN.WIDGET.TITLE`) and values non-empty strings; anything else is dropped. The event fires on every request that reads the index, so keep the fingerprint cheap; the strings are cached against it.
 
 ### MCP Events
 

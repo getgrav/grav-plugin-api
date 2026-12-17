@@ -57,6 +57,32 @@ final class ApiRouterCoreErrorsTest extends TestCase
         ], json_decode((string) $response->getBody(), true));
     }
 
+    public function testBlockerTitlesAreInTheCallersAdminLanguage(): void
+    {
+        $relation = new FlexRelation('author', 'books', 'author', 'authors', false, 'restrict', 'books');
+        $flex = new class {
+            public function getDirectory(string $type): ?object
+            {
+                return $type === 'books' ? new class {
+                    public function getTitle(): string { return 'Books'; }
+                    public function getTranslatedTitle(?array $languages = null): string { return ($languages[0] ?? null) === 'fr' ? 'Livres' : 'Books'; }
+                } : null;
+            }
+        };
+        $user = TestHelper::createMockUser('editor', ['admin_next' => ['preferences' => ['adminLanguage' => 'fr']]]);
+        $locator = new class {
+            public function findResource(string $uri, bool $absolute = true, bool $first = false): string|false { return false; }
+            public function findResources(string $uri, bool $absolute = true): array { return []; }
+        };
+        $response = $this->responseFor(
+            new FlexRestrictException('Blocked.', [['relation' => $relation, 'keys' => ['hobbit'], 'count' => 1]]),
+            ['flex' => $flex, 'locator' => $locator],
+            ['api_user' => $user],
+        );
+
+        self::assertSame('Livres', json_decode((string) $response->getBody(), true)['blockers'][0]['title']);
+    }
+
     public function testATooLargeFlexDeleteIsAConflictWithTheWriteCount(): void
     {
         $response = $this->responseFor(new FlexRestrictException('Too many.', [], FlexRestrictException::TOO_LARGE, 612));
@@ -74,7 +100,7 @@ final class ApiRouterCoreErrorsTest extends TestCase
     /**
      * @param array<string, mixed> $services
      */
-    private function responseFor(\Throwable $error, array $services = []): ResponseInterface
+    private function responseFor(\Throwable $error, array $services = [], array $attributes = []): ResponseInterface
     {
         $config = new Config(['plugins' => ['api' => ['cors' => ['origins' => ['https://example.com']]]]]);
         $log = new class {
@@ -93,6 +119,6 @@ final class ApiRouterCoreErrorsTest extends TestCase
             public function handle(ServerRequestInterface $request): ResponseInterface { throw new \LogicException('Unexpected fallback.'); }
         };
 
-        return $router->process(TestHelper::createMockRequest(headers: ['Origin' => 'https://example.com']), $handler);
+        return $router->process(TestHelper::createMockRequest(headers: ['Origin' => 'https://example.com'], attributes: $attributes), $handler);
     }
 }

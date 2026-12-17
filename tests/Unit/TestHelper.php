@@ -37,7 +37,7 @@ final class TestHelper
             public function __construct(
                 private readonly string $method,
                 private readonly string $path,
-                private readonly array $headers,
+                private array $headers,
                 private readonly string $body,
                 private array $queryParams,
                 private readonly array $serverParams,
@@ -148,7 +148,16 @@ final class TestHelper
             public function withProtocolVersion(string $version): static { return clone $this; }
             public function withHeader(string $name, $value): static { return clone $this; }
             public function withAddedHeader(string $name, $value): static { return clone $this; }
-            public function withoutHeader(string $name): static { return clone $this; }
+            public function withoutHeader(string $name): static
+            {
+                $clone = clone $this;
+                $clone->headers = array_filter(
+                    $this->headers,
+                    static fn($key) => strcasecmp((string) $key, $name) !== 0,
+                    ARRAY_FILTER_USE_KEY,
+                );
+                return $clone;
+            }
             public function withBody(StreamInterface $body): static { return clone $this; }
             public function getCookieParams(): array { return []; }
             public function withCookieParams(array $cookies): static { return clone $this; }

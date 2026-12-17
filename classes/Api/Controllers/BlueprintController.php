@@ -546,6 +546,34 @@ class BlueprintController extends AbstractApiController
     }
 
     /**
+     * The label of the permission group Flex generates for a short-form collection (`flex.<type>`), which is the
+     * collection's title as the blueprint writes it: the title in the admin language (its `FLEX_<TYPE>.TITLE`
+     * translation, Grav 2.2.47+), as the directory title is shown everywhere else. Resolved here rather than when
+     * the permissions are registered, so the registry never holds one language. Null for every other action, and for
+     * a group whose label isn't the collection title.
+     */
+    private function flexPermissionGroupLabel(string $name, string $label): ?string
+    {
+        if (!preg_match('/^flex\.([^.]+)$/', $name, $match) || $label === '' || (str_contains($label, '.') && strtoupper($label) === $label)) {
+            return null;
+        }
+
+        try {
+            $flex = isset($this->grav['flex']) ? $this->grav['flex'] : null;
+            $directory = is_object($flex) && method_exists($flex, 'getDirectory') ? $flex->getDirectory($match[1]) : null;
+            if (!is_object($directory) || !method_exists($directory, 'getTranslatedTitle')) {
+                return null;
+            }
+            $title = $directory->getBlueprint()->get('title');
+            $title = is_string($title) && $title !== '' ? $title : ucfirst($match[1]);
+
+            return $label === $title ? (string) $directory->getTranslatedTitle($this->adminLabelLanguages) : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * Recursively serialize a permission action and its children.
      *
      * @param callable(string): bool $grantable
@@ -553,7 +581,7 @@ class BlueprintController extends AbstractApiController
     private function serializePermissionAction(object $action, string $name, callable $grantable): array
     {
         $rawLabel = $action->label ?? $name;
-        $label = $this->translateLabel($rawLabel);
+        $label = $this->flexPermissionGroupLabel($name, (string) $rawLabel) ?? $this->translateLabel($rawLabel);
 
         $data = [
             'name' => $name,

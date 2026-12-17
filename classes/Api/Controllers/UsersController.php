@@ -35,6 +35,8 @@ use RocketTheme\Toolbox\Event\Event;
 class UsersController extends AbstractApiController
 {
     use FlexBackend;
+    use ResolvesAdminBaseUrl;
+    use SendsPasswordResetEmail;
 
     /** 8 MB cap — a profile avatar shouldn't be anywhere near this. */
     private const AVATAR_MAX_SIZE = 8_388_608;
@@ -54,6 +56,9 @@ class UsersController extends AbstractApiController
 
     /** Hard cap on plugin-declared row actions per user row. */
     private const ROW_ACTIONS_MAX = 24;
+
+    /** Account states a row action can ask to be shown for (`when`). */
+    private const ROW_ACTION_WHEN = ['has_password', 'no_password'];
 
     /** Cap on the toast message a row-action handler may return. */
     private const ROW_ACTION_MESSAGE_MAX_LEN = 512;
@@ -326,7 +331,7 @@ class UsersController extends AbstractApiController
 
         $user = $this->getUser($request);
         $event = $this->fireEvent('onApiUserListRowActions', [
-            'actions' => [],
+            'actions' => $this->builtInRowActions(),
             'user' => $user,
         ]);
 
@@ -378,6 +383,9 @@ class UsersController extends AbstractApiController
             }
             if (isset($action['confirm']) && is_string($action['confirm']) && $action['confirm'] !== '') {
                 $clean['confirm'] = $action['confirm'];
+            }
+            if (in_array($action['when'] ?? null, self::ROW_ACTION_WHEN, true)) {
+                $clean['when'] = $action['when'];
             }
             $clean['priority'] = (int) ($action['priority'] ?? 0);
             $actions[] = $clean;
@@ -443,7 +451,7 @@ class UsersController extends AbstractApiController
         // simply absent here — indistinguishable from an unknown id (404), so we
         // never leak which actions exist to an unauthorized caller.
         $event = $this->fireEvent('onApiUserListRowActions', [
-            'actions' => [],
+            'actions' => $this->builtInRowActions(),
             'user' => $currentUser,
         ]);
         $declared = null;
@@ -455,6 +463,13 @@ class UsersController extends AbstractApiController
         }
         if ($declared === null) {
             throw new NotFoundException("Row action '{$id}' is not available.");
+        }
+
+        // The API's own actions run here rather than through a plugin handler.
+        if (($declared['plugin'] ?? '') === 'api') {
+            return ApiResponse::create(
+                $this->runBuiltInRowAction($declared, $target, $body, $request),
+            );
         }
 
         try {
@@ -483,6 +498,184 @@ class UsersController extends AbstractApiController
         return ApiResponse::create(
             $this->sanitizeActionResult($result['result'] ?? null, $request),
         );
+    }
+
+    /**
+     * Row actions the API itself provides, seeded into onApiUserListRowActions
+     * so plugins can still remove or reorder them like any other action.
+     *
+     * Both only appear when the Email plugin can send mail. "Send Password
+     * Reset" is for accounts with a password and "Send Invite" for accounts
+     * created without one (`when`). Either button sends whichever email fits
+     * the account, so a client that ignores `when` still sends the right one.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function builtInRowActions(): array
+    {
+        if (!$this->canSendEmail()) {
+            return [];
+        }
+
+        $language = $this->grav['language'];
+
+        return [
+            [
+                'id'        => 'api-password-reset',
+                'plugin'    => 'api',
+                'label'     => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_LABEL'),
+                'icon'      => 'fa-key',
+                'action'    => 'password-reset',
+                'confirm'   => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_CONFIRM'),
+                'priority'  => 8,
+                'authorize' => 'api.users.write',
+                'when'      => 'has_password',
+            ],
+            [
+                'id'        => 'api-invite',
+                'plugin'    => 'api',
+                'label'     => (string) $language->translate('PLUGIN_API.SEND_INVITE_LABEL'),
+                'icon'      => 'fa-envelope',
+                'action'    => 'invite',
+                'confirm'   => (string) $language->translate('PLUGIN_API.SEND_INVITE_CONFIRM'),
+                'priority'  => 8,
+                'authorize' => 'api.users.write',
+                'when'      => 'no_password',
+            ],
+        ];
+    }
+
+    /**
+     * Run one of the API's own row actions against an account. The caller has
+     * already passed api.users.read, the action's own `authorize`, and the
+     * guard that keeps non-super callers off super-admin accounts.
+     *
+     * @param array<string, mixed> $declared
+     * @param array<string, mixed> $body
+     * @return array<string, string>
+     */
+    private function runBuiltInRowAction(array $declared, UserInterface $target, array $body, ServerRequestInterface $request): array
+    {
+        return match ($declared['id']) {
+            'api-password-reset', 'api-invite' => $this->sendPasswordLinkFor($target, $body, $request),
+            default => throw new NotFoundException("Row action '{$declared['id']}' is not available."),
+        };
+    }
+
+    /**
+     * Email an account a link to choose a password. An account with a
+     * password gets the same email "Forgot password" sends, valid 24 hours;
+     * its current password keeps working until the new one is set. An account
+     * with no password yet gets an invitation to choose one, valid as long as
+     * an invitation (plugins.api.invitations.expiration, 7 days by default).
+     *
+     * An account that can sign in to Admin2 gets the Admin2 page; any other
+     * account gets the site's reset page from the Login plugin, when the site
+     * has one.
+     *
+     * @param array<string, mixed> $body
+     * @return array<string, string>
+     */
+    private function sendPasswordLinkFor(UserInterface $target, array $body, ServerRequestInterface $request): array
+    {
+        $language = $this->grav['language'];
+        $email = (string) $target->get('email', '');
+        $invite = !$this->accountHasPassword($target);
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['status' => 'error', 'message' => (string) $language->translate(['PLUGIN_API.SEND_PASSWORD_RESET_NO_EMAIL', $target->username])];
+        }
+        if (!$this->canSendEmail()) {
+            return ['status' => 'error', 'message' => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_NO_MAILER')];
+        }
+        if ($this->trustedHostRequiredButMissing()) {
+            return ['status' => 'error', 'message' => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_NO_HOST')];
+        }
+
+        // Share the Login plugin's reset limit with the account's own
+        // "Forgot password" requests, so the button can't flood an inbox.
+        $login = $this->grav['login'] ?? null;
+        if (is_object($login) && method_exists($login, 'getRateLimiter')) {
+            $rateLimiter = $login->getRateLimiter('pw_resets');
+            $rateLimiter->registerRateLimitedAction((string) $target->username);
+            if ($rateLimiter->isRateLimited((string) $target->username)) {
+                return ['status' => 'error', 'message' => (string) $language->translate(['PLUGIN_API.SEND_PASSWORD_RESET_LIMITED', $rateLimiter->getInterval()])];
+            }
+        }
+
+        $lifetime = $invite ? $this->inviteLifetime() : 86400;
+        $token = $this->issueResetToken($target, $lifetime);
+
+        $siteResetRoute = !$this->canSignInToAdmin($target) && is_object($login) && method_exists($login, 'getRoute')
+            ? (string) ($login->getRoute('reset') ?? '')
+            : '';
+
+        // The Referer here is the account's own page, not the Admin2 root, so
+        // only the URL Admin2 sends or the site's own counts.
+        $request = $request->withoutHeader('Referer')->withoutHeader('Origin');
+        $adminBaseUrl = $body['admin_base_url'] ?? null;
+
+        try {
+            if ($invite) {
+                $link = $siteResetRoute !== ''
+                    ? $this->siteResetLink($siteResetRoute, $target, $token)
+                    : $this->adminNextResetLink($target, $token, $adminBaseUrl, $request) . '&invite=1';
+                $this->sendChoosePasswordInvite($target, $link, $lifetime, $this->getUser($request));
+            } elseif ($siteResetRoute !== '' && class_exists(\Grav\Plugin\Login\Email::class)) {
+                \Grav\Plugin\Login\Email::sendResetPasswordEmail($target, $this->getUser($request));
+            } elseif (!$this->sendAdminNextResetEmail($target, $token, $adminBaseUrl, $request)) {
+                return ['status' => 'error', 'message' => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_NO_HOST')];
+            }
+        } catch (\Throwable $e) {
+            $this->grav['log']->error('api.users: password email failed for ' . $target->username . ': ' . $e->getMessage());
+
+            return ['status' => 'error', 'message' => (string) $language->translate('PLUGIN_API.SEND_PASSWORD_RESET_FAILED')];
+        }
+
+        $sentKey = $invite ? 'PLUGIN_API.SEND_INVITE_SENT' : 'PLUGIN_API.SEND_PASSWORD_RESET_SENT';
+
+        return ['status' => 'success', 'message' => (string) $language->translate([$sentKey, $email])];
+    }
+
+    /** How long a "choose your password" invitation stays valid, in seconds. */
+    private function inviteLifetime(): int
+    {
+        $lifetime = (int) $this->config->get('plugins.api.invitations.expiration', 604800);
+
+        return max(3600, min($lifetime, 2592000));
+    }
+
+    /**
+     * The Login plugin's site reset page for an account, on the site address
+     * the Login plugin uses. Its own reset email adds a nonce, which the page
+     * never checks (the form carries its own), so it's left out here rather
+     * than starting a session for this request.
+     */
+    private function siteResetLink(string $route, UserInterface $target, string $token): string
+    {
+        $sep = (string) $this->config->get('system.param_sep', ':');
+        $path = $route . "/task{$sep}login.reset/token{$sep}" . $token
+            . "/user{$sep}" . $target->username;
+
+        $siteHost = rtrim((string) $this->config->get('plugins.login.site_host', ''), '/');
+        if (preg_match('#^https?://[^/]#i', $siteHost)) {
+            return $siteHost . '/' . ltrim($path, '/');
+        }
+
+        return Utils::url($path, true, true);
+    }
+
+    private function canSendEmail(): bool
+    {
+        return isset($this->grav['Email']) && !empty($this->config->get('plugins.email.from'));
+    }
+
+    /** Whether the account can sign in to Admin2, read from its stored access and groups. */
+    private function canSignInToAdmin(UserInterface $target): bool
+    {
+        return $this->targetIsSuper($target)
+            || $this->hasPermission($target, 'admin.login')
+            || $this->hasPermission($target, 'api.access');
     }
 
     /**
@@ -963,8 +1156,18 @@ class UsersController extends AbstractApiController
         $this->requirePermission($request, 'api.users.write');
 
         $body = $this->getRequestBody($request);
-        $this->requireFields($body, ['username', 'password', 'email']);
+        $this->requireFields($body, ['username', 'email']);
         $this->validateEmailType($body);
+
+        // The password is optional. An account created without one can't sign
+        // in until its owner picks one from the link "Send Invite" emails.
+        $password = $body['password'] ?? null;
+        if ($password !== null && !is_string($password)) {
+            throw new ValidationException('Validation failed.', [
+                ['field' => 'password', 'message' => 'The password must be a string.'],
+            ]);
+        }
+        $password = $password === '' ? null : $password;
 
         $username = $body['username'];
 
@@ -981,7 +1184,9 @@ class UsersController extends AbstractApiController
         // The same password policy setup, invite-accept and password reset
         // apply. The blueprint check further down covers pwd_regex, but not the
         // minimum length enforced when no regex is set.
-        PasswordPolicyService::assertValid($this->config, (string) $body['password']);
+        if ($password !== null) {
+            PasswordPolicyService::assertValid($this->config, $password);
+        }
 
         // Create new user
         $user = $accounts->load($username);
@@ -989,7 +1194,9 @@ class UsersController extends AbstractApiController
         $user->set('fullname', $body['fullname'] ?? '');
         $user->set('title', $body['title'] ?? '');
         $user->set('state', $body['state'] ?? 'enabled');
-        $user->set('hashed_password', Authentication::create($body['password']));
+        if ($password !== null) {
+            $user->set('hashed_password', Authentication::create($password));
+        }
         $user->set('created', time());
         $user->set('modified', time());
 
@@ -2497,7 +2704,9 @@ class UsersController extends AbstractApiController
 
         // Built-in keys win: the sweep never yields a reserved name, but the
         // union order keeps that guaranteed rather than incidental.
-        return $this->getSerializer()->serialize($user) + $this->customAccountFieldValues($user);
+        return $this->getSerializer()->serialize($user)
+            + ['has_password' => $this->accountHasPassword($user)]
+            + $this->customAccountFieldValues($user);
     }
 
     /**

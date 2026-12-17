@@ -4512,8 +4512,11 @@ paths:
 
         Granting `admin.super` or `api.super` through `access` requires a
         super admin (403). `groups` is applied only for a super admin. The
-        password must meet the password policy (`system.pwd_regex`, or at
-        least 8 characters when none is set; see `GET /auth/password-policy`).
+        password is optional; when given it must meet the password policy
+        (`system.pwd_regex`, or at least 8 characters when none is set; see
+        `GET /auth/password-policy`). An account created without one has
+        `has_password: false` and gets the `api-invite` row action, which
+        emails its owner a link to choose a password.
         The submitted fields are validated against the account blueprint,
         with failures returned as 422. Returns 409 when the username is taken.
       requestBody:
@@ -14865,8 +14868,9 @@ components:
           type: boolean
           description: |
             Whether the account has a password of its own. An account created
-            by a sign-in service may not, and then changing your own password
-            needs no `current_password`. Only on single-user responses.
+            by a sign-in service, or created without one to be invited, may
+            not, and then changing your own password needs no
+            `current_password`.
           example: true
         fullname:
           type: string
@@ -15489,7 +15493,7 @@ components:
     CreateUserRequest:
       type: object
       description: Request body for creating a new user account.
-      required: [username, password, email]
+      required: [username, email]
       properties:
         username:
           type: string
@@ -15505,7 +15509,11 @@ components:
         password:
           type: string
           format: password
-          description: Password for the new account.
+          description: |
+            Password for the new account. Optional: leave it out (or send an
+            empty string) to create an account with no password, which can't
+            sign in until its owner chooses one from the link the
+            `api-invite` row action emails.
           example: s3cureP@ss
         email:
           type: string
@@ -16644,6 +16652,12 @@ components:
           description: Optional confirmation prompt.
         priority:
           type: integer
+        when:
+          type: string
+          enum: [has_password, no_password]
+          description: |
+            Show the button only for accounts in this state, read from the
+            account's `has_password`. Absent means every account.
       required: [id, plugin, label, priority]
 
     UserRowActionResult:
