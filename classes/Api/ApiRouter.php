@@ -66,8 +66,6 @@ use Psr\Http\Server\RequestHandlerInterface;
 use RocketTheme\Toolbox\Event\Event;
 use Throwable;
 
-use function FastRoute\cachedDispatcher;
-
 class ApiRouter extends ProcessorBase
 {
     public $id = 'api_router';
@@ -778,12 +776,67 @@ class ApiRouter extends ProcessorBase
             $cacheDisabled = true;
         }
 
-        return cachedDispatcher(static function (RouteCollector $r) use ($routes): void {
-            $routes->replay($r);
-        }, [
-            'cacheFile' => $cacheFile,
-            'cacheDisabled' => $cacheDisabled,
-        ]);
+        $data = $cacheDisabled ? null : self::readRouteCache($cacheFile);
+        if ($data === null) {
+            $collector = new RouteCollector(new \FastRoute\RouteParser\Std(), new \FastRoute\DataGenerator\GroupCountBased());
+            $routes->replay($collector);
+            $data = $collector->getData();
+
+            if (!$cacheDisabled) {
+                self::writeRouteCache($cacheFile, $data);
+            }
+        }
+
+        return new \FastRoute\Dispatcher\GroupCountBased($data);
+    }
+
+    /**
+     * The cached route table, or null when there is none or it can't be used.
+     *
+     * A file that is empty, cut short or otherwise broken (a write that died
+     * half way, or one left by an older version that wrote in place) is a
+     * cache miss: the table is rebuilt and the file replaced, instead of every
+     * request failing until the next cache clear.
+     */
+    private static function readRouteCache(string $cacheFile): ?array
+    {
+        if (!is_file($cacheFile)) {
+            return null;
+        }
+
+        try {
+            $data = include $cacheFile;
+        } catch (Throwable) {
+            return null;
+        }
+
+        return is_array($data) ? $data : null;
+    }
+
+    /**
+     * Write the route table where other requests can only ever see all of it.
+     *
+     * FastRoute 1.3's cachedDispatcher() wrote the file in place, so a request
+     * that arrived during the write (admin2 sends several at once, right after
+     * an upgrade cleared the cache) included an empty or half-written file and
+     * failed with "Invalid cache file" or a ParseError (#83). The table goes to
+     * a temporary file in the same folder and is renamed over the target, which
+     * replaces it in one step. A failed write only costs the cache.
+     */
+    private static function writeRouteCache(string $cacheFile, array $data): void
+    {
+        $tmp = $cacheFile . '.' . bin2hex(random_bytes(6)) . '.tmp';
+        if (@file_put_contents($tmp, '<?php return ' . var_export($data, true) . ';') === false || !@rename($tmp, $cacheFile)) {
+            @unlink($tmp);
+
+            return;
+        }
+
+        // Drop any bytecode OPcache kept for this path, so it compiles the
+        // complete file the next time a request includes it.
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($cacheFile, true);
+        }
     }
 
     /**

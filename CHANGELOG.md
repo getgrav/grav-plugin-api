@@ -1,3 +1,9 @@
+# v1.1.43
+## 12/21/2026
+
+1. [](#bugfix)
+    * The route table cache is written to a temporary file and renamed into place, so requests that arrive while another one is writing it (admin2 sends several at once right after an upgrade clears the cache) no longer fail with "Invalid cache file" or a ParseError, and an empty or broken cache file is rebuilt instead of failing every request [#83](https://github.com/getgrav/grav-plugin-api/issues/83)
+
 # v1.1.42
 ## 12/17/2026
 
