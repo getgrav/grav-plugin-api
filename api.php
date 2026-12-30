@@ -18,6 +18,7 @@ use Grav\Plugin\Api\Audit\AuditSubscriber;
 use Grav\Plugin\Api\Demo\DemoManager;
 use Grav\Plugin\Api\Auth\ApiKeyManager;
 use Grav\Plugin\Api\Popularity\PopularityTracker;
+use Grav\Plugin\Api\Services\PreviewDocument;
 use Grav\Plugin\Api\Services\TranslationOverrideStore;
 use Grav\Plugin\Api\Services\TranslationSourceIndex;
 use Grav\Plugin\Api\Services\UnsubscribedHandlers;
@@ -201,6 +202,9 @@ class ApiPlugin extends Plugin
             return;
         }
 
+        // Late, so that what other plugins add to the page is covered as well.
+        $this->enable(['onOutputGenerated' => ['onPreviewOutputGenerated', -1000]]);
+
         $pages = $event['pages'] ?? $this->grav['pages'];
         $page = $pages->find($route);
         if ($page === null) {
@@ -234,6 +238,22 @@ class ApiPlugin extends Plugin
             $page->routable(true);
             $page = $page->isModule() ? $page->parent() : null;
         }
+    }
+
+    /**
+     * Give a page in the admin preview what its sandboxed iframe takes away
+     * (see PreviewDocument). Only for a request with a valid preview token.
+     */
+    public function onPreviewOutputGenerated(Event $event): void
+    {
+        $output = $event['output'];
+        if (!is_string($output) || $event['page']?->templateFormat() !== 'html') {
+            return;
+        }
+
+        $uri = $this->grav['uri'];
+        $event['output'] = (new PreviewDocument(GRAV_ROOT, rtrim((string) $uri->rootUrl(), '/'), (string) $uri->host()))
+            ->prepare($output);
     }
 
     public function autoload(): ClassLoader
