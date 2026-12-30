@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Grav\Plugin\Api\Serializers;
 
 use Grav\Common\Flex\Types\UserGroups\UserGroupObject;
+use Grav\Framework\Acl\Access;
 
 class GroupSerializer implements SerializerInterface
 {
@@ -38,8 +39,10 @@ class GroupSerializer implements SerializerInterface
             'description'  => (string) ($entry['description'] ?? ''),
             'icon'         => (string) ($entry['icon'] ?? ''),
             'enabled'      => (bool) ($entry['enabled'] ?? true),
+            // Read as the Flex object reads it, so rules an older site stored as
+            // '1' or 'true' come out as booleans here too (getgrav/grav#4494).
             // See serialize(): empty access must be an object, not a JSON array.
-            'access'       => (object) ($entry['access'] ?? []),
+            'access'       => (object) (new Access($entry['access'] ?? []))->jsonSerialize(),
         ];
     }
 }

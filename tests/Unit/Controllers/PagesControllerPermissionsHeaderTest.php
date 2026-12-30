@@ -405,6 +405,25 @@ class PagesControllerPermissionsHeaderTest extends TestCase
     }
 
     #[Test]
+    public function a_new_translation_uses_the_title_sent_without_a_header(): void
+    {
+        // getgrav/grav-plugin-api#84
+        foreach (['About us' => ['lang' => 'fr', 'title' => 'About us'], 'ACL' => ['lang' => 'fr']] as $title => $body) {
+            $saved = [];
+            $source = $this->page('/acl', ['title' => 'ACL', 'menu' => 'Menu'], $saved, ['en' => '/acl']);
+            $controller = $this->controller(['/acl' => ['en' => $source]], true);
+            $header = null;
+            $this->stopBeforeWrite('onApiBeforePageTranslate', $header);
+            try {
+                $controller->translate($this->request($this->editor(), $body, 'acl', 'POST'));
+            } catch (\LogicException) {
+            }
+            self::assertSame($title, $header['title'] ?? null);
+            self::assertSame('Menu', $header['menu'] ?? null);
+        }
+    }
+
+    #[Test]
     public function sync_leaves_the_target_translation_its_own_rules(): void
     {
         $saved = [];

@@ -1897,8 +1897,18 @@ paths:
                     it has none) and null leaves the folder unnumbered.
                     Omitted, a numbered source is numbered `auto` (starting
                     at 1) and an unnumbered one is not.
+                published:
+                  type: boolean
+                  nullable: true
+                  description: |
+                    Writes `published` in every language file of the copy.
+                    Omitted or null, the copy keeps what the source has. A
+                    caller who may not publish under the destination parent
+                    always gets an unpublished copy. Pages below the copy
+                    keep their own setting.
             example:
               route: /blog/my-post-copy
+              published: false
       responses:
         "201":
           description: Page copied successfully.

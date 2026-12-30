@@ -1,3 +1,17 @@
+# v1.1.44
+## 12/30/2026
+
+1. [](#improved)
+    * Copying a page takes an optional `published`, which sets the copy's own published state; without it, the copy keeps the source's. As with a new page, someone who may not publish in the destination always gets an unpublished copy [getgrav/grav#4496](https://github.com/getgrav/grav/issues/4496)
+    * The language code `fa` maps to `fa-IR`, ready for the Persian translation [getgrav/grav-plugin-admin2#246](https://github.com/getgrav/grav-plugin-admin2/issues/246)
+1. [](#bugfix)
+    * Saving a user group no longer fails with "modified elsewhere" when its entry in `groups.yaml` has no `groupname`, or has permissions stored as text such as `'1'`, as groups from older sites can [getgrav/grav#4494](https://github.com/getgrav/grav/issues/4494)
+    * Creating a page translation with a `title` and no `header` uses that title instead of the source page's [#84](https://github.com/getgrav/grav-plugin-api/issues/84)
+    * Page view tracking no longer breaks every page on servers where PHP's `fnmatch()` function is disabled [#85](https://github.com/getgrav/grav-plugin-api/issues/85)
+    * Page header, configuration and user values that no blueprint field defines, such as a page's `form` block, get the same XSS check on save as the fields around them, as they already do in classic Admin. Values already stored are not checked again until they are changed. Thanks [@pecpec52-creator](https://github.com/pecpec52-creator)
+    * With Flex accounts (`system.accounts.type: flex`), a permission that one of a user's groups denies stays denied in the API and Admin2 when another group grants it, as it does in the rest of Grav. Thanks [@reyyanxahmed](https://github.com/reyyanxahmed)
+    * A page can't be moved out of a section whose page permissions deny deleting it, and reorganizing pages to the top level follows the `create` rule there, as moving a page does. Moves inside a section work as before. Thanks [@sahinedu180](https://github.com/sahinedu180)
+
 # v1.1.43
 ## 12/21/2026
 

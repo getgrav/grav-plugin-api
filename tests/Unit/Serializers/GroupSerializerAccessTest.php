@@ -39,4 +39,18 @@ class GroupSerializerAccessTest extends TestCase
             json_encode($out['access']),
         );
     }
+
+    #[Test]
+    public function access_stored_as_strings_reads_as_booleans(): void
+    {
+        // getgrav/grav#4494
+        $out = (new GroupSerializer())->serializeArray('editors', [
+            'access' => ['admin' => ['login' => 'true', 'pages' => '1', 'super' => null], 'site' => ['login' => 0]],
+        ]);
+
+        $this->assertSame(
+            '{"admin":{"login":true,"pages":true},"site":{"login":false}}',
+            json_encode($out['access']),
+        );
+    }
 }

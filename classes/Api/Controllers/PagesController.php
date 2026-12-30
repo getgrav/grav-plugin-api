@@ -1258,7 +1258,8 @@ class PagesController extends AbstractApiController
             // ETag validation for conflict detection
             $currentData = $this->serializer->serialize($page);
             $this->validateEtag($request, $this->pageEtag($page, $currentData));
-            $publishedBefore = self::publishedSetting($this->headerToArray($page->header()));
+            $headerBefore = $this->headerToArray($page->header());
+            $publishedBefore = self::publishedSetting($headerBefore);
 
             $body = $this->getRequestBody($request);
 
@@ -1398,7 +1399,7 @@ class PagesController extends AbstractApiController
             // Validate the submitted page fields against the blueprint before
             // writing to disk (admin2#30) — a required field sent empty now
             // returns 422 instead of saving silently.
-            $this->validatePageChanges($page, $body);
+            $this->validatePageChanges($page, $body, null, $headerBefore);
 
             $this->snapshotAclIndex();
             $page->save();
@@ -1648,6 +1649,7 @@ class PagesController extends AbstractApiController
         }
 
         $this->authorizePageAction($request, $newParent, 'create', self::PERMISSION_WRITE);
+        $this->assertDeleteRuleKept($request, $page, $newParent);
 
         // Build new directory name, keeping the width the folder already uses so a
         // site on a non-default `system.pages.order_digits` is not silently renumbered.
@@ -1719,6 +1721,10 @@ class PagesController extends AbstractApiController
 
         $body = $this->getRequestBody($request);
         $this->requireFields($body, ['route']);
+        $published = $body['published'] ?? null;
+        if ($published !== null && !is_bool($published)) {
+            throw new ValidationException("'published' must be true, false or null.");
+        }
 
         $destRoute = '/' . trim($body['route'], '/');
         $destParentRoute = self::routeParent($destRoute);
@@ -1748,6 +1754,13 @@ class PagesController extends AbstractApiController
 
         $this->authorizePageAction($request, $destParent, 'create', self::PERMISSION_WRITE);
 
+        // As on create: a caller who may not publish here gets an unpublished
+        // copy, so copying a live page can't stand in for publishing.
+        if ($destParent instanceof PageInterface
+            && !($this->pageCapabilities($request, $destParent, false)['publish'] ?? false)) {
+            $published = false;
+        }
+
         $destPath = $destParentPath . '/' . $this->copyFolderName($page, $destSlug, $destParentPath, $body, $routePrefix);
 
         if (($clash = $this->findSlugClash($destParentPath, $destSlug)) !== null) {
@@ -1760,7 +1773,7 @@ class PagesController extends AbstractApiController
         $this->snapshotAclIndex();
         Folder::copy($sourcePath, $destPath);
         $this->renewCopiedPageId($destPath);
-        $this->rewriteCopiedSlug($destPath, $destSlug, $page->extension());
+        $this->rewriteCopiedSlug($destPath, $destSlug, $page->extension(), published: $published);
         $this->clearPagesCache();
 
         // Re-init and find the copied page
@@ -1860,7 +1873,9 @@ class PagesController extends AbstractApiController
             $title = $body['title'] ?? $page->title();
             $content = $body['content'] ?? $page->rawMarkdown();
             $sourceHeader = $this->headerToArray($page->header());
-            $header = $body['header'] ?? $sourceHeader;
+            // Without a header the source's is used, but a title that was sent
+            // goes before the source's own (getgrav/grav-plugin-api#84).
+            $header = $body['header'] ?? (['title' => $title] + $sourceHeader);
 
             // The new translation starts with the rules of the page it is made
             // from. Only a caller who may manage page permissions can give it
@@ -2726,21 +2741,27 @@ class PagesController extends AbstractApiController
             if (isset($op['parent'])) {
                 $newParentRoute = '/' . trim($op['parent'], '/');
                 if ($newParentRoute === '/') {
+                    $newParent = $this->grav['pages']->root();
                     $newParentPath = $this->grav['locator']->findResource('page://', true);
                 } else {
                     $newParent = $this->grav['pages']->find($newParentRoute);
                     if (!$newParent) {
                         throw new ValidationException("Destination parent not found at route: {$newParentRoute} (operation index {$index}).");
                     }
-                    $this->assertPageNotDenied($request, $newParent, 'create');
                     $newParentPath = $newParent->path();
                 }
-                $affectedParentRoutes[$newParentRoute] = true;
-
+                // A client may name the parent the page already has, which moves nothing.
+                if ($newParentRoute !== '/' || $currentParentRoute !== '/') {
+                    $this->assertPageNotDenied($request, $newParent, 'create');
+                }
                 // Prevent moving a page into its own subtree
                 if (str_starts_with($newParentRoute . '/', $route . '/')) {
                     throw new ValidationException("Cannot move '{$route}' into its own subtree '{$newParentRoute}'.");
                 }
+                if ($newParentRoute !== $currentParentRoute) {
+                    $this->assertDeleteRuleKept($request, $page, $newParent);
+                }
+                $affectedParentRoutes[$newParentRoute] = true;
             } else {
                 // Stays under current parent
                 $newParentRoute = $currentParentRoute;
@@ -4087,8 +4108,10 @@ class PagesController extends AbstractApiController
      * @param string $destSlug  Slug the copy should answer to.
      * @param string $extension Page file extension, including the leading dot.
      * @param bool   $isCopy    False for the pages below the copy, which keep their slugs.
+     * @param bool|null $published The copy's own `published:`, written before the copy is indexed so it is never
+     *                             live in between; null keeps what the source has. Pages below keep theirs.
      */
-    private function rewriteCopiedSlug(string $destPath, string $destSlug, string $extension, bool $isCopy = true): void
+    private function rewriteCopiedSlug(string $destPath, string $destSlug, string $extension, bool $isCopy = true, ?bool $published = null): void
     {
         // A translated page's extension carries its language (`.en.md`), but
         // every language file of the copy holds the source slug, so match on
@@ -4119,6 +4142,11 @@ class PagesController extends AbstractApiController
                 $changed = false;
                 if ($isCopy && array_key_exists('slug', $header)) {
                     $header['slug'] = $destSlug;
+                    $changed = true;
+                }
+
+                if ($isCopy && $published !== null && ($header['published'] ?? null) !== $published) {
+                    $header['published'] = $published;
                     $changed = true;
                 }
 
@@ -4729,8 +4757,9 @@ class PagesController extends AbstractApiController
      *
      * @param object $page  The page being saved (legacy Page or Flex PageObject).
      * @param array  $body  The request body / built create payload.
+     * @param array  $header The stored header; values sent back unchanged are not checked again.
      */
-    private function validatePageChanges(object $page, array $body, ?string $template = null): void
+    private function validatePageChanges(object $page, array $body, ?string $template = null, array $header = []): void
     {
         if (!method_exists($page, 'getBlueprint')) {
             return;
@@ -4757,7 +4786,7 @@ class PagesController extends AbstractApiController
             $changes['content'] = $body['content'];
         }
 
-        $this->validateChangedFields($changes, $blueprint);
+        $this->validateChangedFields($changes, $blueprint, $header === [] ? [] : ['header' => $header]);
 
         // Render-time XSS backstop for assembled content Twig. The core save path
         // (PageObject::onBeforeSave) enforces this unconditionally; surfacing it
@@ -4828,6 +4857,30 @@ class PagesController extends AbstractApiController
                 );
             }
             $this->assertDescendantsNotDenied($request, $child, ...$actions);
+        }
+    }
+
+    /**
+     * Refuse moving a page to a parent where it no longer inherits a rule that
+     * denies deleting it. A rule in the page's own header moves with it, and a
+     * move that ends under the same rule changes nothing.
+     */
+    private function assertDeleteRuleKept(ServerRequestInterface $request, PageInterface $page, ?PageInterface $newParent): void
+    {
+        $parent = $page->parent();
+        if ($parent === null || $this->isSuperWithinScope($request)) {
+            return;
+        }
+
+        $user = $this->getUser($request);
+        $acl = $this->getPageAcl();
+        if ($acl->authorize($page, $user, 'delete') === false
+            && $acl->authorize($parent, $user, 'delete', $page) === false
+            && ($newParent === null || $acl->authorize($newParent, $user, 'delete', $page) !== false)
+        ) {
+            throw new ForbiddenException(
+                "Page permissions deny 'delete' on {$page->rawRoute()}, so it can't be moved out of the pages that rule covers."
+            );
         }
     }
 

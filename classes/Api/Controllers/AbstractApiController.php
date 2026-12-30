@@ -983,28 +983,29 @@ abstract class AbstractApiController
         foreach ($blueprint->flattenData($changes) as $name => $value) {
             // Skip leaves that match what's already persisted: the client sent
             // them but the user did not change them, so re-validating stored
-            // (possibly migration-era) data would be wrong. Loose `==` treats a
-            // reordered list as changed but an int/bool round-trip as unchanged,
-            // which matches Grav's own runtime leniency.
-            if (array_key_exists($name, $existingLeaves) && $value == $existingLeaves[$name]) {
+            // (possibly migration-era) data would be wrong.
+            if (array_key_exists($name, $existingLeaves) && $this->isUnchanged($value, $existingLeaves[$name])) {
                 continue;
             }
 
             $field = $schema->getProperty($name);
-            if (!is_array($field) || !isset($field['type'])) {
-                // Not a blueprint-defined field (extra/legacy key) — nothing to validate.
-                continue;
-            }
+            if (is_array($field) && isset($field['type'])) {
+                $value = $this->coerceForValidation($value, $field);
 
-            $value = $this->coerceForValidation($value, $field);
-
-            foreach (Validation::validate($value, $field) as $messages) {
-                foreach ((array) $messages as $message) {
-                    $errors[] = [
-                        'field' => $name,
-                        'message' => trim(strip_tags((string) $message)),
-                    ];
+                foreach (Validation::validate($value, $field) as $messages) {
+                    foreach ((array) $messages as $message) {
+                        $errors[] = [
+                            'field' => $name,
+                            'message' => trim(strip_tags((string) $message)),
+                        ];
+                    }
                 }
+            } else {
+                // Not a blueprint-defined field (extra/legacy key, such as the
+                // `form` block in a page header): it has no rules to validate
+                // against, but still gets the safety check below, the same as in
+                // BlueprintSchema::validate().
+                $field = ['name' => $name];
             }
 
             // XSS safety gate. The full blueprint validator (BlueprintSchema::validate())
@@ -1030,6 +1031,36 @@ abstract class AbstractApiController
                 $errors,
             );
         }
+    }
+
+    /**
+     * Whether a submitted value is the stored one sent back. Loose, so that an
+     * int/bool round-trip counts as unchanged, which matches Grav's own runtime
+     * leniency, but a boolean only equals another way to write that boolean:
+     * PHP's `==` finds any text or filled array equal to `true`.
+     */
+    private function isUnchanged(mixed $value, mixed $stored): bool
+    {
+        if (is_array($value) && is_array($stored)) {
+            if (count($value) !== count($stored)) {
+                return false;
+            }
+            foreach ($value as $key => $item) {
+                if (!array_key_exists($key, $stored) || !$this->isUnchanged($item, $stored[$key])) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if ($value === true || $stored === true) {
+            $on = [true, 1, '1'];
+
+            return in_array($value, $on, true) && in_array($stored, $on, true);
+        }
+
+        return $value == $stored;
     }
 
     /**
