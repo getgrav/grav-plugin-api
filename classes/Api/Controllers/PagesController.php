@@ -1719,6 +1719,10 @@ class PagesController extends AbstractApiController
 
         $body = $this->getRequestBody($request);
         $this->requireFields($body, ['route']);
+        $published = $body['published'] ?? null;
+        if ($published !== null && !is_bool($published)) {
+            throw new ValidationException("'published' must be true, false or null.");
+        }
 
         $destRoute = '/' . trim($body['route'], '/');
         $destParentRoute = self::routeParent($destRoute);
@@ -1748,6 +1752,13 @@ class PagesController extends AbstractApiController
 
         $this->authorizePageAction($request, $destParent, 'create', self::PERMISSION_WRITE);
 
+        // As on create: a caller who may not publish here gets an unpublished
+        // copy, so copying a live page can't stand in for publishing.
+        if ($destParent instanceof PageInterface
+            && !($this->pageCapabilities($request, $destParent, false)['publish'] ?? false)) {
+            $published = false;
+        }
+
         $destPath = $destParentPath . '/' . $this->copyFolderName($page, $destSlug, $destParentPath, $body, $routePrefix);
 
         if (($clash = $this->findSlugClash($destParentPath, $destSlug)) !== null) {
@@ -1760,7 +1771,7 @@ class PagesController extends AbstractApiController
         $this->snapshotAclIndex();
         Folder::copy($sourcePath, $destPath);
         $this->renewCopiedPageId($destPath);
-        $this->rewriteCopiedSlug($destPath, $destSlug, $page->extension());
+        $this->rewriteCopiedSlug($destPath, $destSlug, $page->extension(), published: $published);
         $this->clearPagesCache();
 
         // Re-init and find the copied page
@@ -4089,8 +4100,10 @@ class PagesController extends AbstractApiController
      * @param string $destSlug  Slug the copy should answer to.
      * @param string $extension Page file extension, including the leading dot.
      * @param bool   $isCopy    False for the pages below the copy, which keep their slugs.
+     * @param bool|null $published The copy's own `published:`, written before the copy is indexed so it is never
+     *                             live in between; null keeps what the source has. Pages below keep theirs.
      */
-    private function rewriteCopiedSlug(string $destPath, string $destSlug, string $extension, bool $isCopy = true): void
+    private function rewriteCopiedSlug(string $destPath, string $destSlug, string $extension, bool $isCopy = true, ?bool $published = null): void
     {
         // A translated page's extension carries its language (`.en.md`), but
         // every language file of the copy holds the source slug, so match on
@@ -4121,6 +4134,11 @@ class PagesController extends AbstractApiController
                 $changed = false;
                 if ($isCopy && array_key_exists('slug', $header)) {
                     $header['slug'] = $destSlug;
+                    $changed = true;
+                }
+
+                if ($isCopy && $published !== null && ($header['published'] ?? null) !== $published) {
+                    $header['published'] = $published;
                     $changed = true;
                 }
 

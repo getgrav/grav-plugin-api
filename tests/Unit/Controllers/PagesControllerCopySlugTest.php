@@ -45,11 +45,11 @@ class PagesControllerCopySlugTest extends TestCase
         parent::tearDown();
     }
 
-    private function rewrite(string $slug, string $extension = '.md'): void
+    private function rewrite(string $slug, string $extension = '.md', ?bool $published = null): void
     {
         $ref = new ReflectionClass(PagesController::class);
         $instance = $ref->newInstanceWithoutConstructor();
-        $ref->getMethod('rewriteCopiedSlug')->invoke($instance, $this->dir, $slug, $extension);
+        $ref->getMethod('rewriteCopiedSlug')->invoke($instance, $this->dir, $slug, $extension, true, $published);
     }
 
     private function write(string $name, string $body): void
@@ -60,6 +60,31 @@ class PagesControllerCopySlugTest extends TestCase
     private function read(string $name): string
     {
         return (string) file_get_contents($this->dir . '/' . $name);
+    }
+
+    #[Test]
+    public function an_unpublished_copy_is_unpublished_in_every_language(): void
+    {
+        // getgrav/grav#4496
+        $this->write('default.en.md', "---\ntitle: Page\npublished: true\n---\n\nHello\n");
+        $this->write('default.fr.md', "---\ntitle: Page\n---\n\nBonjour\n");
+
+        $this->rewrite('page-2', '.en.md', false);
+
+        self::assertStringContainsString('published: false', $this->read('default.en.md'));
+        self::assertStringContainsString('published: false', $this->read('default.fr.md'));
+        self::assertStringContainsString('Bonjour', $this->read('default.fr.md'));
+    }
+
+    #[Test]
+    public function without_a_published_choice_the_copy_keeps_the_source_setting(): void
+    {
+        $body = "---\ntitle: Page\npublished: true\n---\n\nHello\n";
+        $this->write('default.md', $body);
+
+        $this->rewrite('page-2');
+
+        self::assertSame($body, $this->read('default.md'));
     }
 
     #[Test]
