@@ -1649,6 +1649,7 @@ class PagesController extends AbstractApiController
         }
 
         $this->authorizePageAction($request, $newParent, 'create', self::PERMISSION_WRITE);
+        $this->assertDeleteRuleKept($request, $page, $newParent);
 
         // Build new directory name, keeping the width the folder already uses so a
         // site on a non-default `system.pages.order_digits` is not silently renumbered.
@@ -2740,14 +2741,21 @@ class PagesController extends AbstractApiController
             if (isset($op['parent'])) {
                 $newParentRoute = '/' . trim($op['parent'], '/');
                 if ($newParentRoute === '/') {
+                    $newParent = $this->grav['pages']->root();
                     $newParentPath = $this->grav['locator']->findResource('page://', true);
                 } else {
                     $newParent = $this->grav['pages']->find($newParentRoute);
                     if (!$newParent) {
                         throw new ValidationException("Destination parent not found at route: {$newParentRoute} (operation index {$index}).");
                     }
-                    $this->assertPageNotDenied($request, $newParent, 'create');
                     $newParentPath = $newParent->path();
+                }
+                // A client may name the parent the page already has, which moves nothing.
+                if ($newParentRoute !== '/' || $currentParentRoute !== '/') {
+                    $this->assertPageNotDenied($request, $newParent, 'create');
+                }
+                if ($newParentRoute !== $currentParentRoute) {
+                    $this->assertDeleteRuleKept($request, $page, $newParent);
                 }
                 $affectedParentRoutes[$newParentRoute] = true;
 
@@ -4850,6 +4858,30 @@ class PagesController extends AbstractApiController
                 );
             }
             $this->assertDescendantsNotDenied($request, $child, ...$actions);
+        }
+    }
+
+    /**
+     * Refuse moving a page to a parent where it no longer inherits a rule that
+     * denies deleting it. A rule in the page's own header moves with it, and a
+     * move that ends under the same rule changes nothing.
+     */
+    private function assertDeleteRuleKept(ServerRequestInterface $request, PageInterface $page, ?PageInterface $newParent): void
+    {
+        $parent = $page->parent();
+        if ($parent === null || $this->isSuperWithinScope($request)) {
+            return;
+        }
+
+        $user = $this->getUser($request);
+        $acl = $this->getPageAcl();
+        if ($acl->authorize($page, $user, 'delete') === false
+            && $acl->authorize($parent, $user, 'delete', $page) === false
+            && ($newParent === null || $acl->authorize($newParent, $user, 'delete', $page) !== false)
+        ) {
+            throw new ForbiddenException(
+                "Page permissions deny 'delete' on {$page->rawRoute()}, so it can't be moved out of the pages that rule covers."
+            );
         }
     }
 

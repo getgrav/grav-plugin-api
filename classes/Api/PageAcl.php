@@ -68,11 +68,13 @@ final class PageAcl
     /**
      * Resolve one action against a page's own rules.
      *
+     * @param PageInterface|null $authored The page whose authors count for the
+     *     `authors` group, when it isn't $page: a page about to move under $page.
      * @return bool|null true = allowed, false = denied, null = no rule applies
      */
-    public function authorize(PageInterface $page, UserInterface $user, string $action): ?bool
+    public function authorize(PageInterface $page, UserInterface $user, string $action, ?PageInterface $authored = null): ?bool
     {
-        return $this->resolve($page, $user, $action);
+        return $this->resolve($page, $user, $action, null, $authored);
     }
 
     /**
@@ -105,11 +107,12 @@ final class PageAcl
         UserInterface $user,
         string $action,
         ?string $fallbackAction = null,
+        ?PageInterface $authored = null,
     ): ?bool {
         // Authorship is a property of the page being acted on, not of whichever
         // ancestor happens to carry the rule — same as core, where isAuthor is
         // computed once and passed down the parent chain.
-        $isAuthor = $this->isAuthorOf($this->permissionsOf($page), $user);
+        $isAuthor = $this->isAuthorOf($this->permissionsOf($authored ?? $page), $user);
 
         $current = $page;
         $depth = 0;
