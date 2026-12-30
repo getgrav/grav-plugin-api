@@ -1258,7 +1258,8 @@ class PagesController extends AbstractApiController
             // ETag validation for conflict detection
             $currentData = $this->serializer->serialize($page);
             $this->validateEtag($request, $this->pageEtag($page, $currentData));
-            $publishedBefore = self::publishedSetting($this->headerToArray($page->header()));
+            $headerBefore = $this->headerToArray($page->header());
+            $publishedBefore = self::publishedSetting($headerBefore);
 
             $body = $this->getRequestBody($request);
 
@@ -1398,7 +1399,7 @@ class PagesController extends AbstractApiController
             // Validate the submitted page fields against the blueprint before
             // writing to disk (admin2#30) — a required field sent empty now
             // returns 422 instead of saving silently.
-            $this->validatePageChanges($page, $body);
+            $this->validatePageChanges($page, $body, null, $headerBefore);
 
             $this->snapshotAclIndex();
             $page->save();
@@ -4749,8 +4750,9 @@ class PagesController extends AbstractApiController
      *
      * @param object $page  The page being saved (legacy Page or Flex PageObject).
      * @param array  $body  The request body / built create payload.
+     * @param array  $header The stored header; values sent back unchanged are not checked again.
      */
-    private function validatePageChanges(object $page, array $body, ?string $template = null): void
+    private function validatePageChanges(object $page, array $body, ?string $template = null, array $header = []): void
     {
         if (!method_exists($page, 'getBlueprint')) {
             return;
@@ -4777,7 +4779,7 @@ class PagesController extends AbstractApiController
             $changes['content'] = $body['content'];
         }
 
-        $this->validateChangedFields($changes, $blueprint);
+        $this->validateChangedFields($changes, $blueprint, $header === [] ? [] : ['header' => $header]);
 
         // Render-time XSS backstop for assembled content Twig. The core save path
         // (PageObject::onBeforeSave) enforces this unconditionally; surfacing it
