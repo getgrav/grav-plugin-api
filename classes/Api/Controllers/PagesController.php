@@ -1860,7 +1860,9 @@ class PagesController extends AbstractApiController
             $title = $body['title'] ?? $page->title();
             $content = $body['content'] ?? $page->rawMarkdown();
             $sourceHeader = $this->headerToArray($page->header());
-            $header = $body['header'] ?? $sourceHeader;
+            // Without a header the source's is used, but a title that was sent
+            // goes before the source's own (getgrav/grav-plugin-api#84).
+            $header = $body['header'] ?? (['title' => $title] + $sourceHeader);
 
             // The new translation starts with the rules of the page it is made
             // from. Only a caller who may manage page permissions can give it

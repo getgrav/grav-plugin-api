@@ -199,6 +199,21 @@ class PopularityTrackerTest extends TestCase
     }
 
     #[Test]
+    public function ignore_patterns_match_the_same_without_fnmatch(): void
+    {
+        // getgrav/grav-plugin-api#85
+        foreach (['/test*', '/modular', '/a?c', '*/x.y', '/a+b', '*'] as $pattern) {
+            foreach (['/test', '/test/deep/page', '/modular', '/modular/x', '/abc', '/a/x.y', '/a/xzy', '/a+b', '/', "/modular\n"] as $url) {
+                $this->assertSame(
+                    PopularityTracker::globMatches($pattern, $url, true),
+                    PopularityTracker::globMatches($pattern, $url, false),
+                    "{$pattern} on {$url}",
+                );
+            }
+        }
+    }
+
+    #[Test]
     public function a_guest_is_never_an_admin(): void
     {
         $this->assertFalse(PopularityTracker::isAdminUser(null));

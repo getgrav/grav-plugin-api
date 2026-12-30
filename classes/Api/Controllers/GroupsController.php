@@ -291,20 +291,20 @@ class GroupsController extends AbstractApiController
             throw new ValidationException('Group name is required.');
         }
 
-        $directory = $this->getFlexDirectory('user-groups');
-        if ($directory) {
-            $group = $directory->getObject($name);
-            if ($group instanceof UserGroupInterface) {
-                return $this->getSerializer()->serialize($group);
-            }
-        }
-
+        // groups.yaml first, as update() reads it: the ETag sent here is the one
+        // update() checks. The Flex object can differ from the stored row, for
+        // example when the row has no `groupname` (getgrav/grav#4494).
         $groups = $this->loadGroupsArray();
-        if (!isset($groups[$name]) || !is_array($groups[$name])) {
-            throw new NotFoundException("Group '{$name}' not found.");
+        if (is_array($groups[$name] ?? null)) {
+            return $this->getSerializer()->serializeArray((string) $name, $groups[$name]);
         }
 
-        return $this->getSerializer()->serializeArray((string) $name, $groups[$name]);
+        $group = $this->getFlexDirectory('user-groups')?->getObject($name);
+        if ($group instanceof UserGroupInterface) {
+            return $this->getSerializer()->serialize($group);
+        }
+
+        throw new NotFoundException("Group '{$name}' not found.");
     }
 
     /**

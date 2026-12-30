@@ -1,3 +1,11 @@
+# v1.1.44
+## 12/30/2026
+
+1. [](#bugfix)
+    * Saving a user group no longer fails with "modified elsewhere" when its entry in `groups.yaml` has no `groupname`, or has permissions stored as text such as `'1'`, as groups from older sites can [getgrav/grav#4494](https://github.com/getgrav/grav/issues/4494)
+    * Creating a page translation with a `title` and no `header` uses that title instead of the source page's [#84](https://github.com/getgrav/grav-plugin-api/issues/84)
+    * Page view tracking no longer breaks every page on servers where PHP's `fnmatch()` function is disabled [#85](https://github.com/getgrav/grav-plugin-api/issues/85)
+
 # v1.1.43
 ## 12/21/2026
 

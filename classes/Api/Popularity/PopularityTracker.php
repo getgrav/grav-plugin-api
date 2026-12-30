@@ -209,7 +209,7 @@ class PopularityTracker
         $url = (string) str_replace($grav['base_url_relative'], '', $page->url());
 
         foreach ((array) $this->config->get('plugins.api.popularity.ignore', []) as $ignore) {
-            if (fnmatch((string) $ignore, $url)) {
+            if (self::globMatches((string) $ignore, $url)) {
                 return;
             }
         }
@@ -227,6 +227,21 @@ class PopularityTracker
         } catch (\Throwable) {
             // Tracking must never break the page response — swallow.
         }
+    }
+
+    /**
+     * fnmatch() with a stand-in for hosts that disable it: a missing function
+     * here would break every page view (getgrav/grav-plugin-api#85).
+     */
+    public static function globMatches(string $pattern, string $value, ?bool $native = null): bool
+    {
+        if ($native ?? \function_exists('fnmatch')) {
+            return \fnmatch($pattern, $value);
+        }
+
+        $regex = strtr(preg_quote($pattern, '~'), ['\\*' => '.*', '\\?' => '.']);
+
+        return preg_match('~^' . $regex . '$~Ds', $value) === 1;
     }
 
     /**

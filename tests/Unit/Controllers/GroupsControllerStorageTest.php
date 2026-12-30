@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Grav\Plugin\Api\Tests\Unit\Controllers;
 
 use Grav\Common\Config\Config;
+use Grav\Common\Flex\Types\UserGroups\UserGroupObject;
 use Grav\Common\Grav;
 use Grav\Common\Yaml;
+use Grav\Framework\Flex\FlexDirectory;
 use Grav\Framework\Flex\FlexRestrictException;
 use Grav\Common\User\Interfaces\UserGroupInterface;
 use Grav\Plugin\Api\Controllers\GroupsController;
@@ -94,6 +96,43 @@ class GroupsControllerStorageTest extends TestCase
         $response = $controller->show($this->request('GET', 'editors'));
 
         self::assertSame(200, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function the_etag_from_show_is_accepted_by_update(): void
+    {
+        // getgrav/grav#4494: a group from an older site, with no `groupname` in its
+        // row, had another ETag through Flex than the one update() worked out.
+        file_put_contents($this->tmp . '/user/config/groups.yaml', Yaml::dump([
+            'editors' => ['readableName' => 'Editors', 'access' => ['site' => ['login' => '1']]],
+        ]));
+        $group = $this->createStub(UserGroupObject::class);
+        $group->method('getProperty')->willReturnCallback(static fn (string $name, mixed $default = null): mixed => [
+            'readableName' => 'Editors', 'access' => ['site' => ['login' => true]],
+        ][$name] ?? $default);
+        $directory = $this->createStub(FlexDirectory::class);
+        $directory->method('isEnabled')->willReturn(true);
+        $directory->method('getObject')->willReturn($group);
+        $controller = $this->controller(['groups' => []]);
+        Grav::instance()['flex_objects'] = new class ($directory) {
+            public function __construct(private readonly FlexDirectory $directory) {}
+
+            public function getDirectory(string $type): FlexDirectory
+            {
+                return $this->directory;
+            }
+        };
+
+        $etag = $controller->show($this->request('GET', 'editors'))->getHeaderLine('ETag');
+        $response = $controller->update(TestHelper::createMockRequest('PATCH', '/groups/editors', ['If-Match' => $etag], attributes: [
+            'api_user' => TestHelper::createMockUser('root', ['access' => ['api' => ['super' => true]]]),
+            'route_params' => ['name' => 'editors'],
+            'json_body' => ['description' => 'New'],
+        ]));
+
+        self::assertSame(200, $response->getStatusCode());
+        $stored = Yaml::parse((string) file_get_contents($this->tmp . '/user/config/groups.yaml'));
+        self::assertSame('New', $stored['editors']['description']);
     }
 
     #[Test]
