@@ -1,3 +1,9 @@
+# v1.1.45
+## 12/30/2026
+
+1. [](#improved)
+    * A page in the Admin2 page preview gets its web fonts and its own temporary storage as part of the page, so themes look and work the same now that Admin2 2.2.40 keeps the preview apart from the admin
+
 # v1.1.44
 ## 12/30/2026
 
