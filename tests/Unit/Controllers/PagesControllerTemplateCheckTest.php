@@ -107,7 +107,7 @@ class PagesControllerTemplateCheckTest extends TestCase
                     return $this->found[$route] ?? null;
                 }
             }
-            : new class ($pages, $modular) {
+            : new class ($pages, $modular, $this->createMock(WritablePageForTemplateCheckTest::class)) {
                 /** @var array<string, string> */
                 private static array $modular = [];
 
@@ -115,7 +115,7 @@ class PagesControllerTemplateCheckTest extends TestCase
                  * @param array<string, PageInterface> $found
                  * @param array<string, string> $modular
                  */
-                public function __construct(private readonly array $found, array $modular)
+                public function __construct(private readonly array $found, array $modular, private readonly PageInterface $root)
                 {
                     self::$modular = $modular;
                 }
@@ -129,6 +129,11 @@ class PagesControllerTemplateCheckTest extends TestCase
                 public function find(string $route): ?PageInterface
                 {
                     return $this->found[$route] ?? null;
+                }
+
+                public function root(): PageInterface
+                {
+                    return $this->root;
                 }
 
                 // Static, as on core's Pages.

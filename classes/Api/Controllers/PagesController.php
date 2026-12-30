@@ -2754,15 +2754,14 @@ class PagesController extends AbstractApiController
                 if ($newParentRoute !== '/' || $currentParentRoute !== '/') {
                     $this->assertPageNotDenied($request, $newParent, 'create');
                 }
-                if ($newParentRoute !== $currentParentRoute) {
-                    $this->assertDeleteRuleKept($request, $page, $newParent);
-                }
-                $affectedParentRoutes[$newParentRoute] = true;
-
                 // Prevent moving a page into its own subtree
                 if (str_starts_with($newParentRoute . '/', $route . '/')) {
                     throw new ValidationException("Cannot move '{$route}' into its own subtree '{$newParentRoute}'.");
                 }
+                if ($newParentRoute !== $currentParentRoute) {
+                    $this->assertDeleteRuleKept($request, $page, $newParent);
+                }
+                $affectedParentRoutes[$newParentRoute] = true;
             } else {
                 // Stays under current parent
                 $newParentRoute = $currentParentRoute;
