@@ -1,6 +1,8 @@
 # v1.1.44
 ## 12/30/2026
 
+1. [](#improved)
+    * Copying a page takes an optional `published`, which sets the copy's own published state; without it, the copy keeps the source's. As with a new page, someone who may not publish in the destination always gets an unpublished copy [getgrav/grav#4496](https://github.com/getgrav/grav/issues/4496)
 1. [](#bugfix)
     * Saving a user group no longer fails with "modified elsewhere" when its entry in `groups.yaml` has no `groupname`, or has permissions stored as text such as `'1'`, as groups from older sites can [getgrav/grav#4494](https://github.com/getgrav/grav/issues/4494)
     * Creating a page translation with a `title` and no `header` uses that title instead of the source page's [#84](https://github.com/getgrav/grav-plugin-api/issues/84)
