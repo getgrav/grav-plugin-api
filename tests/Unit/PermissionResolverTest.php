@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Grav\Plugin\Api\Tests\Unit;
 
 use Grav\Common\Config\Config;
+use Grav\Common\User\Interfaces\UserInterface;
 use Grav\Framework\Acl\Permissions;
 use Grav\Plugin\Api\PermissionResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -92,6 +93,51 @@ class PermissionResolverTest extends TestCase
         ]);
 
         $this->assertTrue($resolver->resolve($user, 'api.pages'));
+    }
+
+    /** With Flex accounts a denial in any group wins, as it does in core. */
+    #[Test]
+    public function group_denial_wins_for_flex_accounts(): void
+    {
+        $resolver = $this->resolver([
+            'a' => ['access' => ['api' => ['pages' => true, 'media' => true, 'super' => true]]],
+            'b' => ['access' => ['api' => ['pages' => false, 'super' => false]]],
+        ]);
+        // A Flex account, with what core answers for these two groups: null for a rule neither of them has.
+        $user = new class implements UserInterface {
+            public function get(string $key, mixed $default = null): mixed
+            {
+                return $key === 'groups' ? ['a', 'b'] : $default;
+            }
+
+            public function set(string $key, mixed $value): void
+            {
+            }
+
+            public function save(): void
+            {
+            }
+
+            public function exists(): bool
+            {
+                return true;
+            }
+
+            public function authorizeExplicit(string $action): ?bool
+            {
+                return match (true) {
+                    str_starts_with($action, 'api.pages'), $action === 'api.super' => false,
+                    str_starts_with($action, 'api.media') => true,
+                    default => null,
+                };
+            }
+        };
+
+        $this->assertFalse($resolver->resolve($user, 'api.pages'));
+        $this->assertFalse($resolver->resolve($user, 'api.pages.read'));
+        $this->assertFalse($resolver->resolveExact($user, 'api.super'));
+        $this->assertTrue($resolver->resolve($user, 'api.media.read'));
+        $this->assertNull($resolver->resolve($user, 'api.users'));
     }
 
     #[Test]

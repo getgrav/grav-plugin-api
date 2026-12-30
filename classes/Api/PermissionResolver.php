@@ -48,7 +48,7 @@ class PermissionResolver
             if (array_key_exists($key, $flat)) {
                 $resolved = $this->coerce($flat[$key]);
                 if ($resolved !== null) {
-                    return $resolved;
+                    return $resolved && !$this->isDeniedByCore($user, $permission);
                 }
             }
             $pos = strrpos($key, '.');
@@ -73,7 +73,24 @@ class PermissionResolver
     {
         $flat = $this->getFlatAccess($user);
 
-        return array_key_exists($permission, $flat) ? $this->coerce($flat[$permission]) : null;
+        $resolved = array_key_exists($permission, $flat) ? $this->coerce($flat[$permission]) : null;
+
+        return $resolved === true && $this->isDeniedByCore($user, $permission) ? false : $resolved;
+    }
+
+    /**
+     * Whether core denies a permission this class resolved to true.
+     *
+     * Flex accounts (`system.accounts.type: flex`) differ from regular ones: a
+     * denial in any group outranks what another group grants, while the merged
+     * map of {@see buildFlatAccess()} lets the grant win. Core tells a denied
+     * rule from an unset one since 2.2.43 (UserObject::authorizeExplicit(),
+     * which regular accounts don't have).
+     */
+    private function isDeniedByCore(UserInterface $user, string $permission): bool
+    {
+        return method_exists($user, 'authorizeExplicit')
+            && $user->authorizeExplicit($permission) === false;
     }
 
     /**
@@ -138,7 +155,8 @@ class PermissionResolver
      * This mirrors Grav core's User::authorize(): a permission granted by any
      * group counts (so positive group grants win over a later group's negative),
      * while an explicit value in the user's own access — including an explicit
-     * `false` — always overrides whatever the groups resolved to.
+     * `false` — always overrides whatever the groups resolved to. For Flex
+     * accounts core has the last word, see {@see isDeniedByCore()}.
      *
      * @return array<string, mixed>
      */
