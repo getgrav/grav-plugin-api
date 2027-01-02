@@ -211,6 +211,14 @@ class BlueprintUploadController extends AbstractApiController
             throw new ValidationException('path is required.');
         }
 
+        $scope = (string)($body['scope'] ?? '');
+        if (str_starts_with($scope, 'pages/')) {
+            $path = $this->removedPageFile($path, (string)($body['field'] ?? ''), $scope);
+            if ($path === null) {
+                return ApiResponse::noContent();
+            }
+        }
+
         $absolute = $this->resolveDeletePath($path);
         $targetDir = dirname($absolute);
         $filename = basename($absolute);
@@ -280,6 +288,63 @@ class BlueprintUploadController extends AbstractApiController
         }
 
         return ApiResponse::noContent();
+    }
+
+    /**
+     * Where the file removed from a page's `self@` file field is now, or null when it has to stay.
+     *
+     * The field stores the path the file was uploaded to. A page that was renamed, moved or copied
+     * since then still has the old path, which may by now belong to another page, so the file is looked
+     * up by name in the folder the field saves to on this page. It stays when one of the page's files
+     * still names it: another translation, another field, or the content.
+     *
+     * Any other field keeps the path it sent.
+     */
+    private function removedPageFile(string $path, string $fieldName, string $scope): ?string
+    {
+        if ($fieldName === '') {
+            return $path;
+        }
+
+        $pageDir = $this->resolver()->resolveScopeRoot($scope);
+        $pageFolder = $this->resolver()->logicalParent('self@:', $scope);
+        if ($pageDir === null || $pageFolder === null) {
+            return null;
+        }
+
+        $field = BlueprintLoader::findField($this->scopeBlueprintFields($scope) ?? [], $fieldName);
+        if ($field === null) {
+            // A field inside a list has no definition under its own name: take its path, if it is this page's.
+            $folder = $this->logicalDir($path);
+            if ($folder !== $pageFolder && !str_starts_with($folder, $pageFolder . '/')) {
+                return null;
+            }
+        } else {
+            $destination = rtrim((string)($field['destination'] ?? ''), '/');
+            if (!preg_match('/^(?:self@|@self)/', $destination)) {
+                return $path;
+            }
+            $folder = $this->resolver()->logicalParent($destination, $scope);
+            if ($folder === null) {
+                return null;
+            }
+        }
+
+        $filename = basename($path);
+        $names = [$filename, rawurlencode($filename), str_replace("'", "''", $filename)];
+        foreach (scandir($pageDir) ?: [] as $file) {
+            if (!str_ends_with($file, '.md')) {
+                continue;
+            }
+            $text = (string)file_get_contents($pageDir . '/' . $file);
+            foreach ($names as $name) {
+                if (str_contains($text, $name)) {
+                    return null;
+                }
+            }
+        }
+
+        return 'user/' . $folder . '/' . $filename;
     }
 
     /**
