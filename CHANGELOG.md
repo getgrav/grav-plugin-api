@@ -1,3 +1,9 @@
+# v1.1.46
+## 01/02/2027
+
+1. [](#bugfix)
+    * Deleting a file that was removed from a page's file field looks for it in that page's own folder, so a copied or moved page never deletes the file of the page it came from. A file that another translation, another field or the page's content still names is kept. Admin2 2.2.42 needs this [getgrav/grav-plugin-admin2#248](https://github.com/getgrav/grav-plugin-admin2/issues/248)
+
 # v1.1.45
 ## 12/30/2026
 

@@ -10595,6 +10595,8 @@ paths:
         Remove a file previously saved through `POST /blueprint-upload`, plus its `.meta.yaml` sidecar when present. Requires `api.media.write`.
         `path` is the logical path the upload returned, relative to the user root (`user/` prefix optional). Absolute input, `..` and null bytes are rejected. Targets in `user/config/` or `user/env/*/config/` are refused with 403. The same folder rules as the upload apply: deleting in `user/themes/` or `user/plugins/` also needs `api.config.write`, in a Twig template folder super-admin, and in a page's folder the page's `media` rule, or its `update` rule where the block says nothing about media (403 otherwise). Under `user/accounts/` only image files may be deleted, and without `api.users.write` only the caller's own avatar (403 otherwise). Under `user/data/` only image files may be deleted without super-admin (403 otherwise). Hidden files (names starting with `.`) are never deleted here. The same extension denylist as the upload applies, so page content (`.md`) and stylesheets can't be deleted here unless `field` and `scope` name a blueprint field that allows them with `allow_extensions` and the file sits in the folder that field's `destination` resolves to.
         The call is idempotent: a file that no longer exists returns 204.
+
+        With a `pages/<route>` scope and the name of a `self@` file field, the file is looked up by name in the folder that field saves to on that page, whatever page the `path` names, because a copied or moved page keeps the old paths. A file that one of the page's Markdown files still names (another translation, another field, the content) is kept, and the call returns 204.
       requestBody:
         required: true
         content:
@@ -10609,7 +10611,7 @@ paths:
                   example: user/themes/quark/images/logo/logo.png
                 field:
                   type: string
-                  description: Full name of the blueprint field the file belongs to. Only consulted for page content and stylesheets, to look up the field's `allow_extensions` on the server.
+                  description: Full name of the blueprint field the file belongs to. Used for page content and stylesheets, to look up the field's `allow_extensions` on the server, and for file fields of pages, to find the file.
                   example: custom_css
                 scope:
                   type: string
